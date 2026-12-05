@@ -1,0 +1,1203 @@
+[
+  {
+    "common_mistakes": "只背出 ODS/DWD/DWS/ADS 四个英文缩写，却讲不清每一层解决什么工程痛点，或者认为分层越多越好导致链路过长、SLA 产点延迟。",
+    "date": "2026-11-24",
+    "difficulty": "L0",
+    "evidence_quote": "合理的数仓分层通过将复杂业务拆解为 ODS 贴源、DWD 明细清洗、DWS 轻度汇总与 ADS 应用输出，实现公共逻辑复用、数据血缘清晰与口径统一，避免烟囱式开发。",
+    "follow_up_questions": [
+      "如果业务方催得很急，允许 ADS 直接跨层查 ODS 吗？团队如何治理跨层引用率？",
+      "维度表（DIM）和拉链表在四层架构中应该放在哪一层，如何应对缓慢变化维（SCD）？"
+    ],
+    "id": "q-bd-dw-layers-l0",
+    "key_points": [
+      "ODS 贴源留档防污染，隔离业务库 Schema 变更对下游的直接冲击",
+      "DWD 统一清洗、去重与维度退化，确立唯一可信原子事实源",
+      "DWS 沉淀主题域公共汇总，消灭烟囱式重复扫描与算力浪费",
+      "通过分层控制跨层引用比例，保障口径一致性与血缘可维护性"
+    ],
+    "level": "L0",
+    "lifecycle": "classic",
+    "reference_answer": "国内大厂（如阿里 OneData、美团数仓规范）坚持四层分层的核心是「用空间换时间、以清晰边界换研发复用与口径一致」：1）ODS（贴源层）保持与业务库原样一致，方便故障回溯重算，严禁业务直接消费；2）DWD（明细层）完成脏数据清洗、码值规范化、退化常用维度与空值处理，保证原子粒度事实唯一可信；3）DWS（汇总层）按主题域（如用户、门店、骑手）沉淀高频公共轻度汇总宽表，把 80% 重复聚合收敛到中间层，避免下游反复全表扫描明细；4）ADS（应用层）面向具体看板与报表做极简裁剪，与底层模型解耦。分层后既能隔离上游业务表结构变更（只在 ODS→DWD 消化），又能把公共计算成本降低 50% 以上，同时让指标口径和字段血缘可追踪。",
+    "scenario": "某快速扩张的本地生活平台早期为了赶业务上线，分析师直接从业务 MySQL 同步到 ODS 后各自写几百行 SQL 出报表，半年后同一项日活/GMV 指标在 5 个部门出现 4 套数字，且上游加一个字段导致上百张下游报表集体报错。",
+    "source_title": "美团技术团队：美团点评酒旅数据仓库建设实践（离线数仓分层与建模规范）",
+    "source_url": "https://tech.meituan.com/2017/05/26/hotel-dw-layer-topic.html",
+    "sub_tags": [
+      "维度建模与数仓分层"
+    ],
+    "title": "为什么国内一线大厂数仓普遍坚持 ODS/DWD/DWS/ADS 四层分层，而不直接从 ODS 写宽表出报表？",
+    "topic": "离线数仓建模与调优",
+    "track": "engineering",
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W48"
+  },
+  {
+    "date": "2026-11-26",
+    "difficulty": "L2",
+    "id": "q-bd-spark-skew-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "Apache Spark SQL 官方文档：Performance Tuning（AQE 自适应调优与数据倾斜优化）",
+    "sub_tags": [
+      "Spark 离线调优与防倾斜",
+      "实时数仓与维表关联"
+    ],
+    "title": "美团/阿里生产级 Spark SQL 作业长尾严重（99% Task 2 分钟完成，最后 1 个 Task 卡死 1 小时），如何系统定位与根治数据倾斜？",
+    "topic": "离线数仓建模与调优",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W48"
+  },
+  {
+    "common_mistakes": "误以为 Watermark 是按单条数据精确等待，忽略多并发下某一个 Kafka 空闲分区长期无数据会卡死整个下游算子 Watermark 推进。",
+    "date": "2026-11-25",
+    "difficulty": "L1",
+    "evidence_quote": "Event Time 结合周期性生成的 Watermark 衡量事件时间进度，配合 Allowed Lateness 允许窗口延迟修正，并通过 Side Output 兜底极端迟到数据，构成实时计算准确性防线。",
+    "follow_up_questions": [
+      "如果上游 Kafka 有 16 个分区，其中 1 个分区夜间 2 小时没有数据，你的 Flink 窗口为什么永远不触发？怎么解决？",
+      "实时大屏要求 3 秒看到趋势，但乱序延迟有 30 秒，如何在不牺牲准确性的前提下提前输出？"
+    ],
+    "id": "q-bd-flink-watermark-l1",
+    "key_points": [
+      "明确 Event Time 相对 Processing Time 在追数与弱网乱序场景下的决定性优势",
+      "讲清多分区并行度下 Watermark 取上游最小值的对齐机制及空闲分区（withIdleness）坑点",
+      "阐述 Watermark + Allowed Lateness + Side Output 三层防线如何平衡实时性与最终一致性",
+      "说明迟到重算需要下游存储具备按主键幂等覆盖（Upsert）能力"
+    ],
+    "level": "L1",
+    "lifecycle": "classic",
+    "reference_answer": "实时计算要兼顾低延迟与可对账，核心靠 Event Time + Watermark + 三道防线协同：1）时间语义选择 Event Time（以业务订单创建时间戳为准），屏蔽网络抖动、Kafka 积压与作业重启追数带来的时间扭曲；2）Watermark（水位线）是插入数据流中的特殊时间戳标记，语义为「早于该时间戳的数据大概率已到齐」，通常采用 forBoundedOutOfOrderness 允许固定乱序容忍（如 10 秒），当下游算子收到所有上游分区 Watermark 的最小值超过窗口结束时间时触发窗口计算；3）面对超出 Watermark 的迟到数据，用 allowedLateness 让窗口状态多保留一段时间（如 5 分钟），期间每到一条迟到数据就增量重算并向下游输出修正值（配合下游幂等更新如 Doris 主键表）；4）对于超过最大容忍时间的极端迟到数据，通过 sideOutputLateData 旁路输出到专门的 Kafka/湖表，由离线或补偿任务回刷，确保既不撑爆内存也不丢账。",
+    "scenario": "某外卖实时大屏按分钟统计各城市下单成交额，由于弱网环境下骑手端与用户端埋点日志经常延迟 10~40 秒上报，直接按 Processing Time 开窗会导致高峰期分钟指标剧烈抖动且与次日离线对账偏差超过 5%。",
+    "source_title": "Apache Flink 官方文档：Timely Stream Processing（Event Time 与 Watermark）",
+    "source_url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/time/",
+    "sub_tags": [
+      "Flink 状态、Checkpoint 与反压",
+      "实时数仓与维表关联",
+      "数据血缘、质量与 DQC"
+    ],
+    "title": "Flink 实时计算中 Event Time、Watermark 与延迟数据处理（Allowed Lateness / Side Output）是如何协同保证指标准确的？",
+    "topic": "Flink 实时计算与流批一体",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W48"
+  },
+  {
+    "date": "2026-11-28",
+    "difficulty": "L3",
+    "id": "q-bd-flink-backpressure-l3",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "Apache Flink 官方博客：How to identify the source of backpressure?（反压定位与状态调优）",
+    "sub_tags": [
+      "Flink 状态、Checkpoint 与反压",
+      "实时数仓与维表关联"
+    ],
+    "title": "字节/阿里超大规模 Flink 实时作业大促期间突发全链路反压与 Checkpoint 连续超时，如何快速定位瓶颈并架构根治？",
+    "topic": "Flink 实时计算与流批一体",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W48"
+  },
+  {
+    "common_mistakes": "把湖仓一体神化为可以 100% 替换 Kafka 实现 100 毫秒级极速流计算，忽略了对象存储提交（Commit）与小文件合并带来的固有秒级/分钟级延迟。",
+    "date": "2026-11-25",
+    "difficulty": "L1",
+    "evidence_quote": "传统 Lambda 架构需要维护离线和实时两套代码与存储，存在开发成本翻倍、口径极难对齐与 Kafka 无法支持海量历史明细即席查询的痛点，湖仓表格式通过统一存储+事务+增量变更打通流批一体。",
+    "follow_up_questions": [
+      "在 Paimon 湖仓中，为什么仍然常在最上游 ODS 接入层保留 Kafka，而把 DWD/DWS 中间层替换成 Paimon？",
+      "Paimon 的 changelog-producer 几种模式（none / input / lookup / full-compaction）在吞吐与延迟上如何权衡？"
+    ],
+    "id": "q-bd-lakehouse-basics-l1",
+    "key_points": [
+      "直击传统 Lambda 架构双套开发、口径割裂、Kafka 无法列存回溯的核心痛点",
+      "阐述湖仓表格式提供的 ACID 事务、Upsert/Delete、Snapshot 快照与增量读取能力",
+      "对比国内主流 Paimon（强流式 LSM 更新）与 Iceberg（强分析生态与快照元数据）的定位差异",
+      "明确湖仓一体并非一刀切取代秒级告警 Kafka，而是将分钟级实时与离线链路统一"
+    ],
+    "level": "L1",
+    "lifecycle": "active",
+    "reference_answer": "从 Lambda 演进到湖仓一体（国内以 Apache Paimon、Iceberg、Hudi 为代表）本质是解决「双链路冗余、口径割裂与存储不统一」三大顽疾：1）传统 Lambda 的痛点：离线走 HDFS/Hive、实时走 Kafka/HBase，同样的业务逻辑写两遍 SQL/代码，口径难以 100% 一致；Kafka 成本高且不适合列存分析，Hive 又不支持高频 Upsert/Delete 与秒级/分钟级增量消费；2）湖仓一体的核心突破：在低成本对象存储（OSS/S3/HDFS）上引入表格式元数据层，原生支持 ACID 事务、Schema Evolution、Time Travel 快照回溯以及增量 Changelog 流式读取；3）国内高频落地的 Paimon 优势：内置 LSM-Tree 主键表，天然适配 Flink 高频 CDC Upsert 入湖，同一张表既能给 Flink 做近实时流式消费（替代部分中间层 Kafka），又能给 Spark/Doris/StarRocks 做高压缩列存批查询，实现「一份数据、一套口径、流批复用」，综合存储与运维成本通常下降 30%~50%。",
+    "scenario": "某电商数据团队同时维护 Hive T+1 离线数仓和 Kafka+Flink 实时数仓，大促期间业务方发现实时 GMV 与次日离线 GMV 差了 3%，团队花了 3 天才查出两套 SQL 对退款单过滤口径不一致，且 Kafka 仅保留 7 天无法支撑 30 天回溯重算。",
+    "source_title": "Apache Paimon 官方文档：Basic Concepts（流批一体湖仓架构）",
+    "source_url": "https://paimon.apache.org/docs/master/concepts/basic-concepts/",
+    "sub_tags": [
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "实时数仓与维表关联",
+      "Spark 离线调优与防倾斜"
+    ],
+    "title": "国内大厂为什么纷纷从传统 Lambda 架构（Hive 离线 + Kafka/Flink 实时）转向 Apache Paimon / Iceberg 湖仓一体架构？",
+    "topic": "湖仓一体架构",
+    "track": "both",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W48"
+  },
+  {
+    "date": "2026-11-29",
+    "difficulty": "L3",
+    "id": "q-bd-lakehouse-compaction-l3",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "Apache Paimon 官方文档：Dedicated Compaction（读写分离压缩与 Deletion Vector 调优）",
+    "sub_tags": [
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "Spark 离线调优与防倾斜",
+      "Flink 状态、Checkpoint 与反压"
+    ],
+    "title": "大规模 Paimon / Iceberg 实时入湖面临写入放大、小文件暴增与下游查询变慢，如何设计生产级 Compaction 与 Deletion Vector 架构？",
+    "topic": "湖仓一体架构",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W48"
+  },
+  {
+    "common_mistakes": "盲目吹捧某一款引擎能秒杀所有场景，忽略了写入吞吐模式、实时更新频率、多表 Join 比例和团队运维人力等真实约束。",
+    "date": "2026-11-26",
+    "difficulty": "L1",
+    "evidence_quote": "Apache Doris 与 StarRocks 凭借标准 MySQL 协议、分布式多表 Join、主键实时更新模型、湖仓联邦查询与极简弹性扩缩容，大幅降低了大宽表预打宽和运维复杂度。",
+    "follow_up_questions": [
+      "Doris 的 Unique 模型中 Merge-on-Read（MoR）和 Merge-on-Write（MoW）底层分别怎么工作，查询性能差多少？",
+      "如果既要查实时明细，又要做亿级用户 UV 精准去重，Doris/StarRocks 里如何用 Bitmap + 聚合模型优化？"
+    ],
+    "id": "q-bd-olap-doris-basics-l1",
+    "key_points": [
+      "对比 ClickHouse 单表大宽表模式与 Doris/StarRocks 分布式 CBO 多表 Join 的建模差异",
+      "点出主键模型（Merge-on-Write）对订单/交易类实时更新场景的决定性价值",
+      "结合高并发点查 QPS、湖仓联邦 Catalog 与 MySQL 协议生态说明综合落地成本",
+      "保持客观中立：明确纯追加日志/监控超大单表场景下 ClickHouse 的优势边界"
+    ],
+    "level": "L1",
+    "lifecycle": "active",
+    "reference_answer": "在国内大数据生态中，Doris/StarRocks 与 ClickHouse 的选型绝非非黑即白，而是围绕五大核心场景做工程权衡：1）多表 Join 与建模成本：ClickHouse 单表极限扫描极快，但分布式多表 Join 能力较弱，强依赖上游 Flink/Spark 提前打成超大宽表；Doris/StarRocks 内置成熟 CBO 优化器与分布式 Shuffle/Broadcast Join，支持星型/雪花模型直接查询，开发成本大幅下降；2）实时更新（Upsert/Delete）：Doris Unique Key（Merge-on-Write）/ StarRocks 主键模型原生支撑 Flink CDC 高频实时更新，避免 ClickHouse ReplacingMergeTree 依赖后台异步合并导致的查重与最终一致延迟；3）高并发点查与混合负载：Doris/StarRocks 在高并发 QPS（数千级）点查 + 复杂即席分析混合负载下通过分桶裁剪、行存/倒排索引表现更稳；4）湖仓联邦查询：可直接挂载 Hive/Iceberg/Paimon Catalog 实现「热数据进内表、温冷数据查数据湖」；5）运维与生态：兼容 MySQL 协议无缝对接 BI 工具，节点扩缩容自动均衡 Tablet，显著降低中小团队运维门槛。若场景是纯日志追加、超大单表极低存储成本检索，ClickHouse 依然极具性价比。",
+    "scenario": "某中大型互联网公司现有 ClickHouse 集群承担用户行为分析，但随着业务要求支持「订单状态高频更新」、「多维表动态关联」和「高并发 C 端报表（QPS > 1000）」，ClickHouse 出现大宽表回刷困难、多表 Join 内存打爆及运维扩缩容繁重的问题。",
+    "source_title": "Apache Doris 官方文档：Introduction to Apache Doris（实时数仓 OLAP 选型与核心架构）",
+    "source_url": "https://doris.apache.org/docs/3.x/gettingStarted/what-is-apache-doris/",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）",
+      "实时数仓与维表关联",
+      "Spark 离线调优与防倾斜"
+    ],
+    "title": "国内企业广泛采用 Apache Doris / StarRocks 替代传统 ClickHouse + Hive 组合做实时多维分析，选型时核心看哪几个维度？",
+    "topic": "OLAP 引擎与查询加速",
+    "track": "both",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W48"
+  },
+  {
+    "date": "2026-11-28",
+    "difficulty": "L2",
+    "id": "q-bd-olap-bucket-mv-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "StarRocks 官方文档：Asynchronous Materialized Views（分桶、索引与异步物化视图加速）",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "title": "Doris / StarRocks 生产集群查询 P99 突然从 300ms 飙升到 15 秒，如何从分桶键、前缀索引与异步物化视图系统调优？",
+    "topic": "OLAP 引擎与查询加速",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W48"
+  },
+  {
+    "common_mistakes": "只关注单条 SQL 调优却忽略 60% 存储被无人访问的历史测试表和 3 副本冷数据占满，或者直接缩容核心集群导致凌晨批处理集体破线。",
+    "date": "2026-11-27",
+    "difficulty": "L1",
+    "evidence_quote": "大数据平台降本核心在于建立可量化的成本账单归因，优先从僵尸表生命周期回收、冷热存储分层与 ZSTD 压缩、潮汐混部及异常大查询治理等低风险高收益项入手。",
+    "follow_up_questions": [
+      "对 90 天无下游读取的僵尸表直接物理删除风险很高，大厂标准的安全下线三阶段流程怎么设计？",
+      "HDFS 3 副本切换为纠删码（EC）适合所有表吗？哪些场景切换后反而会拖慢计算？"
+    ],
+    "id": "q-bd-platform-finops-l1",
+    "key_points": [
+      "先建透明的成本归因账单（按业务线/表/任务分摊），把技术降本转化为组织共识",
+      "存储侧组合僵尸表清理、生命周期 TTL、冷热分层/EC 纠删码与 ZSTD 高压缩",
+      "计算侧利用潮汐混部/弹性 Spot 实例填平昼夜波谷，定向治理 Top 5% 异常高耗作业",
+      "通过建表强制 TTL 与核心 SLA 基线白名单，确保降本不误伤核心早报产点"
+    ],
+    "level": "L1",
+    "lifecycle": "active",
+    "reference_answer": "平台级降本不是粗暴砍机器，而是建立「成本可视 → 治理低垂果实 → 架构升级 → 长效机制」四步闭环：1）成本账单归因到部门与表/作业：按存储容量（含副本/EC 折算）与计算 CU/vCore·小时把账单分摊到业务线与 Owner，让研发看到自己跑一条全表扫描花了多少钱；2）存储降本三板斧（见效最快）：自动巡检 90 天零访问的僵尸表与空分区触发告警回收；对超过 30/90 天的温冷分区自动转存低频对象存储或 HDFS EC（纠删码，存储开销从 3 副本 3x 降至 1.5x）；将存量 Text/Snappy 表统一切换为 ORC/Parquet + ZSTD 压缩（通常再省 20%~35% 空间）；3）计算降本与错峰弹性：利用白天算力低谷与云上 Spot 抢占式实例承接非核心回刷/机器学习任务；通过资源队列隔离与自动杀停笛卡尔积/超大扫描 SQL，消灭 Top 5% 异常高耗作业；4）长效机制：新建表强制配置默认生命周期（TTL），将成本指标纳入数据研发团队 OKR 与发布前评审卡点。",
+    "scenario": "公司年度云上与自建 Hadoop/Spark 集群费用突破千万，其中存储年增速 80%、夜间 02:00-06:00 算力吃紧而白天利用率不足 25%。管理层要求半年内把整体大数据成本压降 30%，同时不能降低核心早报 SLA。",
+    "source_title": "美团技术团队：研发团队资源成本优化实践",
+    "source_url": "https://tech.meituan.com/2019/02/21/rd-team-resource-cost-optimization-practice.html",
+    "sub_tags": [
+      "大数据 FinOps 与降本增效",
+      "Spark 离线调优与防倾斜",
+      "集群高可用、多活与灾备"
+    ],
+    "title": "大数据集群预算收紧，平台架构师如何开展系统性的存储与计算降本（FinOps），避免「一刀切」影响业务 SLA？",
+    "topic": "大数据平台架构与成本",
+    "track": "consulting",
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W48"
+  },
+  {
+    "date": "2026-11-30",
+    "difficulty": "L3",
+    "id": "q-bd-platform-storage-compute-l3",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "Apache Celeborn 官方文档：Remote Shuffle Service 与存算分离云原生架构",
+    "sub_tags": [
+      "存算分离与云原生调度",
+      "Spark 离线调优与防倾斜",
+      "集群高可用、多活与灾备"
+    ],
+    "title": "千节点以上大数据平台推进「存算分离（对象存储 + K8s 弹性计算 + 缓存加速）」时，最大的三大架构挑战与国内大厂落地解法是什么？",
+    "topic": "大数据平台架构与成本",
+    "track": "consulting",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "common_mistakes": "把指标治理当成纯写 Word 文档的工作，没有和数仓研发流程、DWS 公共模型及 BI 取数入口绑定，导致文档写完一个月就过期没人看。",
+    "date": "2026-11-24",
+    "difficulty": "L0",
+    "evidence_quote": "OneData 通过将指标拆解为唯一的原子指标、业务限定与时间周期，组合成标准派生指标并绑定唯一可信模型，从源头消灭跨部门指标口径不一致。",
+    "follow_up_questions": [
+      "当财务部门和运营部门对 GMV 的业务诉求天生就不同时，指标平台应该强制统一成同一个数字，还是怎么设计命名？",
+      "如何推动业务线愿意把手里私有报表迁到公司统一指标平台上，而不是口头配合实际阳奉阴违？"
+    ],
+    "id": "q-bd-gov-onedata-l0",
+    "key_points": [
+      "精准拆分「原子指标 + 时间周期 + 修饰限定 = 派生指标」的标准结构",
+      "强调组织与技术并重：每个权威指标必须绑定唯一业务 Owner 与唯一 DWS 物理表",
+      "通过指标字典/语义层把口径从零散 SQL 上浮到统一平台，消除报表层各自为战",
+      "区分「同名不同义」（如支付 GMV vs 下单 GMV）必须显式命名拆开，而非强行揉成一个数"
+    ],
+    "level": "L0",
+    "lifecycle": "classic",
+    "reference_answer": "「口径打架」本质是指标定义停留在个人 SQL 代码里，没有沉淀为全公司共享的规范资产。国内大厂普遍借鉴阿里 OneData 指标体系四步根治：1）拆解三要素：把任何复杂业务指标拆成标准化积木——原子指标（度量动作本身，如支付金额）、时间周期（如近 7 天 / 日累计）与修饰词/业务限定（如剔除刷单、仅实物商品），三者组合形成唯一命名的派生指标（如近 7 天剔除刷单实物支付金额）；2）业务域与唯一权威源绑定：每个核心指标明确唯一的业务口径负责人（Owner）与唯一底层数仓物理表（DWS 公共层），禁止各部门私自回退到 ODS 重新拼 SQL；3）工具化沉淀指标字典与语义层：把指标名称、中英文编码、计算逻辑、Owner 录入企业级指标平台，BI 看板与报表统一通过指标平台/语义层取数，实现改一处口径、全端同步；4）持续巡检：定期扫描各部门 ADS 报表 SQL，发现私造重复指标及时收敛合并。",
+    "scenario": "周一早会老板问上周「成交额（GMV）」是多少，运营报 1.2 亿（含已下单未支付），财务报 9800 万（剔除退款与优惠券），商品团队报 1.05 亿（按发货时间算）。三拨人吵了半小时，决策会议直接瘫痪。",
+    "source_title": "阿里云开发者社区：什么是 OneData？阿里数据中台实施方法论解读",
+    "source_url": "https://developer.aliyun.com/article/970984",
+    "sub_tags": [
+      "指标体系与 OneData 治理"
+    ],
+    "title": "什么是数据治理中的「口径打架」问题？国内大厂如何通过 OneData 指标体系从源头做到同一指标全公司唯一定义？",
+    "topic": "数据治理与资产安全",
+    "track": "consulting",
+    "vendor": "阿里云 / MaxCompute & Flink",
+    "vendor_id": "aliyun",
+    "week_key": "2026-W48"
+  },
+  {
+    "date": "2026-11-29",
+    "difficulty": "L2",
+    "id": "q-bd-gov-lineage-dqc-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "美团技术团队：美团酒旅数据治理实践",
+    "sub_tags": [
+      "数据血缘、质量与 DQC",
+      "维度建模与数仓分层",
+      "Spark 离线调优与防倾斜"
+    ],
+    "title": "凌晨核心数仓任务明明显示执行成功，早上老板看看板却发现核心营收暴跌 40%——如何构建全链路数据质量（DQC）与字段级血缘防线？",
+    "topic": "数据治理与资产安全",
+    "track": "both",
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W48"
+  },
+  {
+    "common_mistakes": "不管业务表多大、变更率多高（例如每日 60% 行都在变动的表）都硬套拉链表，结果历史闭链条数比每日全量快照还多，查询还因为非等值区间过滤无法走分区裁剪。",
+    "date": "2026-12-01",
+    "difficulty": "L1",
+    "evidence_quote": "在超大规模数仓建模中，应根据表数据量级、每日状态变更比例及历史回溯查询频率，在全量快照、拉链表与按月切片拉链表之间权衡存储成本与查询效率。",
+    "follow_up_questions": [
+      "如果今天拉链表重跑 3 天前的历史分区，如何保证不会破坏最近 2 天已经生成的闭链状态？",
+      "引入 Apache Paimon / Iceberg Time Travel 快照后，传统 Hive 拉链表还有存在必要吗？"
+    ],
+    "id": "q-bd-dw-scd-zipper-l1",
+    "key_points": [
+      "量化对比全量快照、拉链表与增量流水表的适用变更率与数据量阈值",
+      "指出标准拉链表长期运行后全表扫描开销增长的问题，提出按月归档历史闭链分区解法",
+      "说明拉链表查询历史某天 D 的标准谓词条件（start_date <= D AND end_date > D）",
+      "强调拉链表每日加工必须保留回滚镜像以保证重跑幂等性"
+    ],
+    "level": "L1",
+    "lifecycle": "classic",
+    "reference_answer": "三类经典离线数仓存储形态的选型核心在于「变更率 × 总量级 × 历史查询模式」三维权衡：\n1）**每日全量快照表**：适用于总量中小（千万行以下）或高频全表关联的维表（如类目、城市、门店维表）。优点是下游按 `dt = 'YYYY-MM-DD'` 等值查询极快且无需复杂区间过滤，缺点是数据量大时存储线性膨胀；\n2）**标准拉链表（SCD Type 2）**：适用于总量大（亿级+）、日变更率低（通常 < 15%）且需精确还原历史切片的实体（如订单状态、用户资料）。通过 `start_date` 和 `end_date`（当前有效为 `9999-12-31`）记录生命周期，存储可节省 80% 以上；\n3）**按月/季度分区极限拉链表**：标准拉链表运行数年后闭链历史记录无限膨胀，每次日增量闭链都需全表扫描。生产中通常将「历史已闭链数据」按 `end_date` 月份归档到历史分区，仅让活跃开链分区参与每日合并；\n4）**增量流水表**：适用于只追加不修改的事件事实（如曝光、点击、支付流水），按 `dt` 分区存储即可。",
+    "scenario": "某本地生活平台用户会员表总计 4 亿行，每日发生等级或状态变更的记录仅占 2%，但业务分析师经常需要查询历史任意一天（例如大促前一天）各等级会员人数；若每天存一份全量分区，一年存储开销高达数百 TB。",
+    "source_title": "美团技术团队：美团点评酒旅数据仓库建设实践（离线数仓分层与建模规范）",
+    "source_url": "https://tech.meituan.com/2017/05/26/hotel-dw-layer-topic.html",
+    "sub_tags": [
+      "维度建模与数仓分层"
+    ],
+    "title": "面对亿级订单或会员状态变更表，拉链表（SCD Type 2）、全量快照表与增量分区表分别如何选型？",
+    "topic": "离线数仓建模与调优",
+    "track": "engineering",
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "difficulty": "L3",
+    "id": "q-bd-spark-celeborn-rss-l3",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "Apache Celeborn 官方文档：Remote Shuffle Service 与存算分离云原生架构",
+    "sub_tags": [
+      "Spark 离线调优与防倾斜",
+      "存算分离与云原生调度",
+      "实时数仓与维表关联"
+    ],
+    "title": "千亿级 Spark 离线数仓作业频繁因 Shuffle FetchFailed 与本地磁盘打满失败，Apache Celeborn（RSS）是如何从架构层根治的？",
+    "topic": "离线数仓建模与调优",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "common_mistakes": "只背出 Flink 用了 Chandy-Lamport 算法，却忽略下游 Sink（例如直接向非事务消息队列或普通追加表写入）没有做幂等或 2PC 才是导致故障重算重复数据的真凶。",
+    "date": "2026-12-01",
+    "difficulty": "L0",
+    "evidence_quote": "Flink 依靠分布式快照（Chandy-Lamport 算法变体）实现内部状态精准一次，而端到端 Exactly-Once 还必须依赖可回溯 Source 与支持幂等写入或两阶段提交（2PC）的 Sink。",
+    "follow_up_questions": [
+      "Flink 写 Kafka 开启 2PC 精准一次时，如果 Checkpoint 间隔是 2 分钟，下游实时大屏看到的延迟为什么也变成 2 分钟？",
+      "如果两阶段提交的事务超时时间（transaction.timeout.ms）小于 Checkpoint 超时时间，会发生什么后果？"
+    ],
+    "id": "q-bd-flink-exactly-once-l0",
+    "key_points": [
+      "清晰区分内部状态 Exactly-Once 与端到端 End-to-End Exactly-Once 的边界",
+      "说明可回溯 Source（记录 Offset）、一致快照 Checkpoint、幂等/2PC Sink 三要素缺一不可",
+      "点出 Kafka 下游开启事务提交后，消费端必须配置 isolation.level=read_committed",
+      "解释主键 Upsert（如 Doris MoW / Paimon）比 2PC 延迟更低、运维更轻的工程实践"
+    ],
+    "level": "L0",
+    "lifecycle": "classic",
+    "reference_answer": "很多初学者的最大误区是「开了 Checkpoint 就等于端到端不重不漏」。实际上必须拆分为三个层次理解：\n1）**语义差异**：`At-Least-Once` 保证数据不丢但故障恢复重放时可能重复计算（导致 SUM 指标虚高）；`Exactly-Once` 保证每条记录对最终状态与结果的影响恰好生效一次；\n2）**Flink 内部如何做到 Exactly-Once**：借助 Barrier 对齐的分布式快照（Checkpoint），将上游 Kafka 消费偏移量（Offset）与各算子内存/RocksDB 状态原子保存成一致切片；\n3）**端到端（End-to-End）必须同时具备的 3 个缺一不可条件**：\n   - **Source 可回溯重置**：如 Kafka / Pulsar / Paimon，故障后能按 Checkpoint 保存的 Offset 精准回退重放（Socket/HTTP 推流无法做到）；\n   - **Flink 内部开启 Exactly-Once Checkpoint**：保证内部聚合状态与 Offset 同步回滚；\n   - **Sink 支持幂等写入（Idempotent）或两阶段提交（2PC）**：如果下游是 Doris/HBase 主键表，按业务主键 Upsert 天然幂等；如果下游是 Kafka 或追加型文件，则必须启用 `TwoPhaseCommitSink`（Pre-Commit 写事务缓冲区，待 Checkpoint 全局成功后正式 Commit，且下游消费者需设置 `read_committed`）。",
+    "scenario": "某实时交易统计作业在夜间发生 TaskManager 宕机并自动重启，重启后老板发现实时累计成交额比业务库多了 230 万元，研发疑惑明明开了 Flink Checkpoint 为何还是重复计费。",
+    "source_title": "Apache Flink 官方文档：Fault Tolerance（分布式快照与端到端精准一次语义）",
+    "source_url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/learn-flink/fault_tolerance/",
+    "sub_tags": [
+      "Flink 状态、Checkpoint 与反压"
+    ],
+    "title": "面试高频基础：Flink 的 At-Least-Once 与 Exactly-Once 到底有什么区别？端到端精准一次需要满足哪三个条件？",
+    "topic": "Flink 实时计算与流批一体",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "difficulty": "L2",
+    "id": "q-bd-flink-lookup-join-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "Apache Flink SQL 官方文档：Joins（Lookup Join 与 Async I/O 缓存调优）",
+    "sub_tags": [
+      "实时数仓与维表关联",
+      "Flink 状态、Checkpoint 与反压"
+    ],
+    "title": "Flink 实时宽表每秒处理 20 万条订单流并关联 5 张外部维表（MySQL/Redis/HBase），如何设计高性能 Lookup Join 架构？",
+    "topic": "Flink 实时计算与流批一体",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "common_mistakes": "只凭网络热度选型，不看团队主力计算引擎（重 Spark 还是重 Flink）以及主键高频更新占比。",
+    "date": "2026-12-01",
+    "difficulty": "L0",
+    "evidence_quote": "不同湖仓表格式在元数据树结构、主键更新索引与流式增量 Changelog 产出上各有侧重：Iceberg 强于开放分析生态与隐藏分区，Hudi 擅长基于索引的记录级更新，Paimon 则以 LSM-Tree 深度融合 Flink 流批一体。",
+    "follow_up_questions": [
+      "如果公司已经用 Paimon 做 Flink 实时入湖，Doris / StarRocks 和 Spark 读取 Paimon 表时在性能优化上要注意什么？",
+      "Iceberg v2/v3 的 Position Delete / Deletion Vector 与 Paimon 的 Deletion Vector 在实现思路上有哪些异同？"
+    ],
+    "id": "q-bd-lakehouse-formats-l0",
+    "key_points": [
+      "从底层数据结构切入：Iceberg 三层快照元数据树 vs Paimon LSM-Tree vs Hudi 记录级索引",
+      "精准匹配业务基因：多引擎开放分析选 Iceberg，高频 CDC 流批一体选 Paimon",
+      "解释 Hidden Partitioning、Merge Engine 与 CoW/MoR+DV 的核心差异点",
+      "给出中小团队统一单一湖仓格式、避免多套表格式治理割裂的架构建议"
+    ],
+    "level": "L0",
+    "lifecycle": "active",
+    "reference_answer": "三者都在 Parquet/ORC 文件之上构建了事务元数据层，但底层基因与强项边界非常清晰：\n1）**Apache Iceberg（开放分析之王）**：采用 Manifest List → Manifest File → Data File 三层快照元数据树，原生支持隐藏分区（Hidden Partitioning）、分区演进（Partition Evolution）和完整的 Schema 演进，与 Spark、Trino、Doris、StarRocks 及国际云厂商生态兼容度最高，非常适合**大批量离线分析 + 适度更新 + 多引擎共享数据湖**；\n2）**Apache Paimon（Flink 流批一体首选）**：脱胎于 Flink Table Store，底层引入 **LSM-Tree 主键表 + Deletion Vector**，天生为高吞吐 CDC 实时 Upsert、聚合预合并（Partial Update / Aggregation Merge Engine）与流式 Changelog 订阅而生。在国内以 Flink 为实时核心、需要把 DWD/DWS 实时链路迁入数据湖的团队中落地速度最快；\n3）**Apache Hudi（增量记录索引先驱）**：提供 CoW / MoR 两种表类型与 Bloom/Bucket/Record-Level 索引，擅长 Spark 驱动的近实时增量入湖与点更新，在国内早年 EMR 与车联网/金融存量架构中积累深厚；\n4）**务实选型建议**：若团队以 **Flink 实时数仓 + CDC 入湖 + 流批一体**为核心，首选 Paimon；若以 **Spark/Trino/Doris 多引擎离线分析与国际云生态互通**为主，首选 Iceberg；切忌在中小团队同时混用三套格式增加元数据治理复杂度。",
+    "scenario": "公司决定从传统 Hive 数仓升级到湖仓一体，架构评审会上 Spark 团队力推 Iceberg，Flink 实时团队力推 Paimon，历史用过 EMR 的同事提到 Hudi，需要给出一份客观、可落地的技术选型结论。",
+    "source_title": "Apache Paimon & Apache Iceberg 官方架构概念文档",
+    "source_url": "https://iceberg.apache.org/docs/latest/",
+    "sub_tags": [
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "Spark 离线调优与防倾斜",
+      "Flink 状态、Checkpoint 与反压"
+    ],
+    "title": "Apache Paimon、Iceberg 与 Hudi 三大湖仓表格式核心设计差异是什么？国内企业该如何选型？",
+    "topic": "湖仓一体架构",
+    "track": "both",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "difficulty": "L2",
+    "id": "q-bd-iceberg-schema-timetravel-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "Apache Iceberg 官方文档：Schema Evolution 与快照回滚机制",
+    "sub_tags": [
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "Spark 离线调优与防倾斜",
+      "大数据 FinOps 与降本增效"
+    ],
+    "title": "湖仓一体生产中如何安全执行 Schema Evolution、分区演进与 Time Travel 故障秒级回滚？",
+    "topic": "湖仓一体架构",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "common_mistakes": "把 OLAP 当作全能库用来做高并发单行 `SELECT *` 点查或高频随机单行 `UPDATE`，反而暴露出列存重组整行与写放大的短板。",
+    "date": "2026-12-01",
+    "difficulty": "L0",
+    "evidence_quote": "现代分析型 OLAP 引擎通过列式存储减少磁盘 IO、同列高压缩比、SIMD 向量化批处理执行以及 ZoneMap/前缀索引过滤，将百亿级聚合查询压缩至亚秒级。",
+    "follow_up_questions": [
+      "如果业务既要多维分析，又需要按 `order_id` 高并发点查整行（`SELECT *`），Doris / StarRocks 是怎么通过行列混存解决的？",
+      "什么是延迟物化（Late Materialization），它在列存多条件过滤查询中如何进一步减少 IO？"
+    ],
+    "id": "q-bd-olap-columnar-vectorized-l0",
+    "key_points": [
+      "对比行存按行读取全部字段与列存按需读列带来的 10x~50x 磁盘 IO 削减",
+      "解释同列数据字典编码、RLE 与 ZSTD 高压缩对内存带宽和磁盘的双重红利",
+      "串起 Partition → Bucket → ZoneMap Min/Max → 前缀/倒排索引的四级裁剪链",
+      "讲清向量化按批执行（Block-at-a-time）+ SIMD 消除虚函数开销与提升 CPU Cache 命中率"
+    ],
+    "level": "L0",
+    "lifecycle": "classic",
+    "reference_answer": "现代 OLAP 引擎比传统 OLTP 行存库快 2~3 个数量级，靠的是存储层、索引层与计算层四重协同加速：\n1）**列式存储（Columnar Storage）极致削减磁盘 IO**：行存 MySQL 即使只查 2 个字段也要把整行 200 个字段全部读入内存；列存按列连续存放，只读取 `city` 和 `amount` 两列数据，IO 吞吐直接减少 95%+；\n2）**超高列压缩比**：同一列数据类型一致、重复值多（如 `city`、`status`），配合字典编码（Dictionary Encoding）、RLE（游程编码）与 ZSTD 压缩，磁盘体积只有行存的 1/5~1/10；\n3）**多级数据跳过索引（Data Skipping）**：先通过分区（Partition）裁剪掉无关日期，再通过分桶（Bucket）裁剪定位节点，最后借助每个数据页（Page）的 **ZoneMap（Min/Max 统计）**、稀疏前缀索引与倒排索引，在真正解压扫描前直接跳过 90% 无关数据块；\n4）**向量化执行 + SIMD 指令集**：抛弃传统火山模型「一次一元组（Tuple-at-a-time）」的虚函数调用开销，改为按列块（如每次 4096 行）连续放入 CPU L1/L2 Cache，并利用 AVX2/AVX-512 SIMD 指令单时钟周期并行计算多条记录，CPU 缓存命中率大幅提升。",
+    "scenario": "初级研发刚接触分析型数据库，业务有一张 200 个字段、10 亿行的订单表，只需要统计 `SELECT city, SUM(amount) FROM orders WHERE dt='2026-11-30' GROUP BY city`，在 MySQL 上跑了 8 分钟超时，在 Doris/StarRocks 上仅耗时 180 毫秒。",
+    "source_title": "Apache Doris 官方文档：Introduction to Apache Doris（实时数仓 OLAP 选型与核心架构）",
+    "source_url": "https://doris.apache.org/docs/3.x/gettingStarted/what-is-apache-doris/",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）",
+      "实时数仓与维表关联"
+    ],
+    "title": "零基础到进阶：为什么 Doris / StarRocks / ClickHouse 能在百亿行数据上实现亚秒级聚合，而传统行存 MySQL 会直接卡死？",
+    "topic": "OLAP 引擎与查询加速",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "difficulty": "L3",
+    "id": "q-bd-olap-bitmap-uv-l3",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "Apache Doris 官方文档：BITMAP（RoaringBitmap 精准去重与人群圈选）",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）",
+      "Spark 离线调优与防倾斜",
+      "实时数仓与维表关联"
+    ],
+    "title": "千万级 DAU 电商大屏要求秒级计算任意日期区间 + 任意维度组合的精准 UV 去重与留存漏斗，OLAP 架构如何设计？",
+    "topic": "OLAP 引擎与查询加速",
+    "track": "both",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "common_mistakes": "以为把 Spark/Flink YAML 直接扔进原生 K8s 就能立刻替代 YARN，忽略了默认调度器在大规模批处理下的吞吐瓶颈与在离线混部干扰风险。",
+    "date": "2026-12-01",
+    "difficulty": "L0",
+    "evidence_quote": "基于 Kubernetes 统一编排在线服务与离线/实时大数据计算作业，借助容器隔离、潮汐在离线混部与弹性节点伸缩，显著提升了全公司算力资源池的整体利用率。",
+    "follow_up_questions": [
+      "在离线混部中，如果凌晨 6 点在线业务流量突然抬头，K8s 驱逐了正在运行的 Spark Executor Pod，怎么避免核心早报任务失败？",
+      "YuniKorn 和 Volcano 两款 K8s 批调度器在队列弹性与多租户治理上各有什么特点？"
+    ],
+    "id": "q-bd-platform-yarn-k8s-l0",
+    "key_points": [
+      "算清在离线潮汐互补的经济学账：统一资源池将集群综合利用率翻倍",
+      "点出容器镜像解决多版本 Spark/Flink/Python 依赖冲突的研发效率收益",
+      "客观指出原生 K8s 调度器的短板：需引入 Volcano/YuniKorn 补齐队列与 Gang 调度",
+      "强调混部必须配套 QoS 资源隔离（压制离线保在线）与 RSS 无状态 Shuffle"
+    ],
+    "level": "L0",
+    "lifecycle": "active",
+    "reference_answer": "大数据向 K8s 演进的核心驱动力不是赶时髦，而是解决**算力孤岛、依赖冲突与弹性成本**三大痛点：\n1）**打破资源孤岛，实现潮汐在离线混部**：在线业务白天高峰、夜间闲置，离线数仓恰恰相反。统一到 K8s 资源池后，离线 Spark 任务可在夜间自动借用在线集群空闲 CPU/内存，整体集群 CPU 利用率往往能从 15%~20% 提升至 45%+；\n2）**镜像化环境隔离**：YARN 时代升级 Python/JDK/Spark 版本或支持 AI 特征工程库极易引发集群依赖冲突；K8s 下每个作业打包独立 Docker 镜像，彻底实现多版本引擎共存与快速迭代；\n3）**对接云上 Spot / Serverless 极致弹性**：结合云原生弹性节点池，大促或回刷场景几分钟拉起数千核 Spot 实例，任务结束立即释放归零；\n4）**迁往 K8s 必须补齐的短板（避坑关键）**：原生 K8s 默认调度器缺乏 YARN 的队列公平调度、Gang Scheduling（防死锁）与大集群高吞吐调度性能，生产必须引入 **YuniKorn / Volcano** 等批调度器，并配合 **Celeborn RSS** 解决计算 Pod 随时被驱逐时的 Shuffle 稳定性，以及 **Koordinator / Crane** 实现内核级 CPU/内存 QoS 隔离防止离线作业抢占在线核心服务延迟。",
+    "scenario": "公司目前运维着两套独立物理机集群：一套 K8s 跑白天高峰的在线微服务（夜间利用率仅 15%），一套 YARN 跑凌晨高峰的离线数仓（白天利用率仅 20%），两套集群各自喊缺机器，CTO 要求评估统一上 K8s 混部的价值与风险。",
+    "source_title": "Apache Spark & Flink on Kubernetes 官方云原生部署指南",
+    "source_url": "https://spark.apache.org/docs/latest/running-on-kubernetes.html",
+    "sub_tags": [
+      "存算分离与云原生调度",
+      "Spark 离线调优与防倾斜",
+      "Flink 状态、Checkpoint 与反压"
+    ],
+    "title": "国内大数据平台为什么正在从传统 Hadoop YARN 架构向 Kubernetes（Spark/Flink on K8s）云原生调度演进？",
+    "topic": "大数据平台架构与成本",
+    "track": "consulting",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "difficulty": "L2",
+    "id": "q-bd-platform-sla-baseline-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "美团技术团队：业务数据治理体系化思考与实践",
+    "sub_tags": [
+      "集群高可用、多活与灾备",
+      "数据血缘、质量与 DQC"
+    ],
+    "title": "核心经营早报要求每天 08:30 准时产出，面对上万个上下游依赖节点，如何设计大数据任务基线监控、关键路径分析与 SLA 保障体系？",
+    "topic": "大数据平台架构与成本",
+    "track": "consulting",
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W49"
+  },
+  {
+    "common_mistakes": "把权限控制只做在 BI 看板前端页面上，却给分析师开放了底层 JDBC/Hive/Spark 原始表的直连账号，导致安全防线形同虚设。",
+    "date": "2026-12-01",
+    "difficulty": "L1",
+    "evidence_quote": "基于统一元数据分类分级打标与策略插件（如 Apache Ranger），可在 SQL 执行计划改写期自动注入行级过滤条件与列级动态脱敏函数，做到一份数据按角色安全复用。",
+    "follow_up_questions": [
+      "如果分析师需要对脱敏后的手机号字段做多表 `JOIN` 关联分析，直接掩码成 `138****1234` 会导致关联错乱，如何设计？",
+      "在存算分离对象存储（OSS/S3）环境下，如何防止研发绕过计算引擎的 Ranger 插件直接用底层密钥拉取原始 Parquet 文件？"
+    ],
+    "id": "q-bd-gov-security-ranger-l1",
+    "key_points": [
+      "通过 AST 执行计划动态改写实现行列权限与动态脱敏，消除物理拷贝多份脱敏表的存储浪费",
+      "从 RBAC 升级为基于数据分类分级标签的 TBAC/ABAC，解决万表规模下的策略维护爆炸",
+      "行级过滤条件下推至分区/索引层兼顾安全与性能，避免在全表扫描后过滤",
+      "补齐敏感权限 TTL 自动回收、高危批量下载审批与操作审计水印闭环"
+    ],
+    "level": "L1",
+    "lifecycle": "active",
+    "reference_answer": "如果靠为每个部门物理复制脱敏宽表，存储会翻倍且口径立刻失控。标准企业级安全架构应按「分类分级 → 统一策略引擎 → 逻辑执行改写 → 审计水印」四步闭环落地：\n1）**敏感数据自动化分类分级（L1~L4）**：通过正则+语义扫描元数据，自动识别手机号、身份证、银行卡、交易额等敏感字段并打上安全等级标签，告别纯人工登记漏网之鱼；\n2）**统一鉴权与基于标签的策略（ABAC/TBAC）**：引入 Apache Ranger 或云原生统一权限中心，优先基于「安全标签 + 组织角色」授权（而非逐表逐人配置），避免上万张表权限策略爆炸；\n3）**行级过滤（Row-Level Filter）与列级动态脱敏（Dynamic Masking）**：在 Spark/Trino/Doris/Hive 解析生成逻辑执行计划时，Ranger 插件自动改写 AST——按查询人角色动态注入 `WHERE region_id IN (...)` 以及 `MASK_PHONE(mobile)`，物理底层只存一份明细表，且把行级过滤下推到分区/索引裁剪层，几乎零额外性能损耗；\n4）**临时审批回收与全链路审计**：高敏明文权限强制带有效期（如 7 天自动到期回收），所有导出与 BI 看板强制记录 SQL 审计日志并叠加隐形/显性员工水印。",
+    "scenario": "公司有 200 名数据分析师与运营人员共用统一数仓，但合规审计要求：普通分析师只能看到自己负责大区的订单数据，手机号/身份证号必须掩码脱敏，只有财务合规专员经审批后才能限时查看明文，且所有敏感查询必须可审计追溯。",
+    "source_title": "Apache Ranger 官方文档：企业级细粒度权限管控与动态脱敏架构",
+    "source_url": "https://ranger.apache.org/",
+    "sub_tags": [
+      "数据安全、脱敏与合规",
+      "湖仓一体（Paimon / Iceberg / Hudi）"
+    ],
+    "title": "金融与大型互联网企业如何在数据湖仓中落地细粒度权限管控（库表/行列级权限）与动态数据脱敏，同时兼顾查询性能？",
+    "topic": "数据治理与资产安全",
+    "track": "consulting",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "difficulty": "L3",
+    "id": "q-bd-gov-openlineage-impact-l3",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "OpenLineage 官方文档：跨引擎字段级数据血缘标准与数据治理实践",
+    "sub_tags": [
+      "数据血缘、质量与 DQC",
+      "Spark 离线调优与防倾斜",
+      "Flink 状态、Checkpoint 与反压"
+    ],
+    "title": "面对跨 Spark、Flink、Doris 与 BI 看板的异构数仓，如何基于 OpenLineage 与 SQL AST 构建端到端字段级血缘与变更影响面评估系统？",
+    "topic": "数据治理与资产安全",
+    "track": "both",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "common_mistakes": "按公司当前事业部名字直接建数仓库和维表，一旦半年后组织架构合并拆组，整套数仓模型与指标体系全线返工。",
+    "date": "2026-12-01",
+    "difficulty": "L1",
+    "evidence_quote": "总线矩阵以业务过程为行、一致性公共维度为列，明确每个事实表关联哪些共享维表，是实现跨主题域指标可钻取、可拼接的顶层蓝图。",
+    "follow_up_questions": [
+      "当两个历史遗留业务系统的商品 ID 体系完全不同时，DIM 统一商品维表如何做主数据映射（ID-Mapping）？",
+      "累积快照事实表在 Hive 离线和 Paimon 湖仓中分别如何更新历史订单的签收时间？"
+    ],
+    "id": "q-bd-dw-bus-matrix-l1",
+    "key_points": [
+      "按稳定业务过程而非易变组织架构划分主题域",
+      "通过一致性维度（Conformed Dimensions）确保跨业务线事实表无缝下钻与联合分析",
+      "区分事务事实表、周期快照事实表与累积快照事实表（算履约漏斗时长）的适用边界",
+      "将总线矩阵登记纳入新表上线前评审门禁"
+    ],
+    "level": "L1",
+    "lifecycle": "classic",
+    "reference_answer": "总线矩阵（Enterprise Data Warehouse Bus Matrix）是 Kimball 维度建模落地国内大厂的核心抓手，具体分 4 步推进：\n1）**识别不可再分的业务过程（行）**：如「下单」「支付」「退款」「核销」「履约」，每个业务过程对应独立的原子粒度 DWD 事实表（切忌按部门组织架构划分主题域，因为组织常调而业务过程稳定）；\n2）**沉淀一致性维度（列）**：梳理跨业务线共享的核心维度（日期、城市、用户、商品、商户），强制在 DIM 层建设唯一主维表与统一自然键/代理键映射，消灭「外卖一套城市码、商城另一套城市码」；\n3）**声明事实粒度与三种事实表选型**：交易流水选事务事实表、履约流转选周期/累积快照事实表（一条记录含下单/支付/发货/签收多个时间戳，极速算全链路履约时长）；\n4）**上线前架构评审卡点**：新增任何 DWD/DWS 表必须先在总线矩阵登记，明确是否复用已有公共维度，从源头杜绝烟囱式重复建设。",
+    "scenario": "某快速扩张的零售集团同时有到家外卖、到店核销与会员商城 3 条业务线，各团队分别建了自己的城市表、商品表和用户表，管理层要求出一张「全渠道交叉复购看板」时发现 3 套 ID 编码根本对不上。",
+    "source_title": "美团技术团队：数据治理一体化实践之体系化建模",
+    "source_url": "https://tech.meituan.com/2022/02/24/Systematic-Modeling-Of-Data-Development-And-Governance-Integration-Practice.html",
+    "sub_tags": [
+      "维度建模与数仓分层",
+      "指标体系与 OneData 治理"
+    ],
+    "title": "国内大厂数仓立项时如何用 Kimball「总线矩阵（Bus Matrix）」规划主题域与一致性维度，避免跨业务线口径割裂？",
+    "topic": "离线数仓建模与调优",
+    "track": "both",
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "difficulty": "L2",
+    "id": "q-bd-spark-bucket-join-cbo-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "Apache Spark SQL 官方文档：Performance Tuning（分桶 Join、动态分区与小文件治理）",
+    "sub_tags": [
+      "Spark 离线调优与防倾斜",
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "title": "两张百亿行大表频繁按 user_id 关联且无法 Broadcast，除了 AQE 倾斜拆分外，Spark Bucket Join（分桶表）如何消除 Shuffle？有哪些严苛前提？",
+    "topic": "离线数仓建模与调优",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "difficulty": "L3",
+    "id": "q-bd-spark-memory-oom-l3",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "Apache Spark 官方内存管理架构与容器 OOM 诊断指南",
+    "sub_tags": [
+      "Spark 离线调优与防倾斜",
+      "大数据 FinOps 与降本增效",
+      "Flink 状态、Checkpoint 与反压"
+    ],
+    "title": "Spark 作业频繁出现 Executor Lost（Exit Code 137 / 143）与堆外内存 OOM，如何系统排查 JVM Heap、Off-Heap 与 Python/RocksDB 内存边界？",
+    "topic": "离线数仓建模与调优",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "common_mistakes": "在线上 100 张 MySQL 表同时各自起 100 个独立 Flink CDC 作业直连业务主库，导致主库 Binlog Dump 线程与网卡带宽瞬间打满拖垮在线交易。",
+    "date": "2026-12-01",
+    "difficulty": "L1",
+    "evidence_quote": "Flink CDC 通过将全量表按主键切分为并发 Chunk，并在每个 Chunk 前后记录低/高 Binlog 水位线进行内存修正，实现了无全局锁、并发读取、可断点续传与精准一次全增量无缝衔接。",
+    "follow_up_questions": [
+      "如果 MySQL 源表没有自增整数主键（例如是 UUID 字符串或联合主键），Flink CDC 切片时容易遇到什么性能坑？如何调优？",
+      "生产中用 Flink CDC 整库入湖 300 张表，如何在上游只建 1 条 Binlog 连接实现复用与动态加表？"
+    ],
+    "id": "q-bd-flink-cdc-snapshot-binlog-l1",
+    "key_points": [
+      "对比老版 Debezium 全局锁表/单并发/不可 Checkpoint 与 Flink CDC 主键切片并发无锁的核心突破",
+      "清晰复述 Low Watermark → 读 Chunk → High Watermark → 内存 Binlog 补丁修正的 4 步一致性算法",
+      "说明支持 Chunk 级别 Checkpoint，解决大表初始化中途失败从零重来的痛点",
+      "提示生产注意：整库同步多表时复用同一套 Binlog Connection（Source 复用）防止打爆 MySQL 主从库连接数与网络带宽"
+    ],
+    "level": "L1",
+    "lifecycle": "active",
+    "reference_answer": "Flink CDC 增量快照算法（Incremental Snapshot Reading，源自 Netflix DBLog 论文并深度工程化）彻底解决了传统 CDC「锁表、单并发慢、无法 Checkpoint 续传」三大顽疾：\n1）**主键自动切片与并发读取**：按表主键（或指定 Chunk Key）将 8 亿行历史表切分成数万个小分片（如每片 8096 行），由多个 Flink Source Subtask 并行拉取，全量初始化速度提升数倍至十倍；\n2）**核心算法：低/高水位线无锁一致性校验（不加任何全局表锁！）**：\n   - 读取某个 Chunk 前，先记录当前 MySQL Binlog 位点作为**低水位线（Low Watermark）**；\n   - 用普通 `SELECT ... WHERE pk BETWEEN low AND high` 读取该切片快照存入内存缓冲；\n   - 读完后立刻记录最新 Binlog 位点作为**高水位线（High Watermark）**；\n   - 拉取 `[Low, High]` 期间落在当前 Chunk 主键范围内的所有 Binlog 变更，在内存中覆盖修正快照数据，再向下游发送——从而在**完全不锁表**的前提下保证了该分片在高水位线时刻的绝对一致；\n3）**分片级 Checkpoint 断点续传**：每完成一个 Chunk 就可正常触发 Checkpoint，哪怕拉到 90% 时作业重启也无需从头重拉；\n4）**无缝切换全量→增量**：当所有全量分片读取完毕，协调器汇总各分片高水位线，从全局最小高水位线开启单流 Binlog 消费并去重，随后平滑进入稳态增量同步。",
+    "scenario": "业务核心订单库单表 8 亿行，过去用 Debezium 1.x 全量初始化同步不仅需要加 `FLUSH TABLES WITH READ LOCK` 阻塞线上写入，而且单线程拉 12 小时中途一重启就得从零重来。",
+    "source_title": "Apache Flink CDC 官方文档：MySQL CDC Connector（无锁并发增量快照与 Source 复用）",
+    "source_url": "https://nightlies.apache.org/flink/flink-cdc-docs-stable/docs/connectors/flink-sources/mysql-cdc/",
+    "sub_tags": [
+      "实时数仓与维表关联",
+      "Flink 状态、Checkpoint 与反压"
+    ],
+    "title": "Flink CDC 2.x/3.x 增量快照框架是如何做到「无锁全量同步 MySQL 历史数据 + 零丢数平滑切入 Binlog 增量」的？",
+    "topic": "Flink 实时计算与流批一体",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "difficulty": "L2",
+    "id": "q-bd-flink-watermark-alignment-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "Apache Flink 官方文档：Generating Watermarks（Watermark Alignment 与分片限速对齐）",
+    "sub_tags": [
+      "Flink 状态、Checkpoint 与反压",
+      "实时数仓与维表关联",
+      "Spark 离线调优与防倾斜"
+    ],
+    "title": "Flink 消费上游多个速率悬殊的 Kafka 分区做双流 Join 时，为什么会出现「快流疯狂囤积状态引发 OOM」？Watermark Alignment 如何解决？",
+    "topic": "Flink 实时计算与流批一体",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "difficulty": "L3",
+    "id": "q-bd-flink-state-evolution-l3",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "Apache Flink 官方文档：State Schema Evolution（状态模式演进与平滑升级）",
+    "sub_tags": [
+      "Flink 状态、Checkpoint 与反压"
+    ],
+    "title": "生产级 24×7 运行的 Flink 实时风控作业（TB 级 RocksDB 状态）需要修改核心状态字段或重做业务逻辑，如何实现「不断流、零丢数、可回滚」的平滑升级？",
+    "topic": "Flink 实时计算与流批一体",
+    "track": "both",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "difficulty": "L2",
+    "id": "q-bd-paimon-partial-update-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "Apache Paimon 官方文档：Merge Engine — Partial Update（多流拼宽与 Sequence Group）",
+    "sub_tags": [
+      "Flink 状态、Checkpoint 与反压",
+      "实时数仓与维表关联",
+      "湖仓一体（Paimon / Iceberg / Hudi）"
+    ],
+    "title": "电商订单宽表由订单、支付、物流、优惠 4 条独立 CDC 流异步拼装，Apache Paimon 的 Partial-Update（部分列更新）是如何干掉 Flink 昂贵双流 Join 状态的？",
+    "topic": "湖仓一体架构",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "difficulty": "L2",
+    "id": "q-bd-lakehouse-wap-branch-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "Apache Iceberg 官方文档：Branching, Tagging 与 Write-Audit-Publish 规范",
+    "sub_tags": [
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "Spark 离线调优与防倾斜",
+      "数据血缘、质量与 DQC"
+    ],
+    "title": "数据湖仓生产发布如何落地「WAP（Write-Audit-Publish）」模式，确保 DQC 质量校验通过前下游永远读不到半成品或脏数据？",
+    "topic": "湖仓一体架构",
+    "track": "both",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "difficulty": "L3",
+    "id": "q-bd-lakehouse-zorder-clustering-l3",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "Apache Paimon 官方文档：Spark Procedures（Sort Compact 与 Z-Order / Hilbert 聚类）",
+    "sub_tags": [
+      "Spark 离线调优与防倾斜",
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "集群高可用、多活与灾备"
+    ],
+    "title": "百 TB 级数据湖表既按时间过滤，又高频按商户 ID、城市、类目多维筛选，Z-Order / Hilbert 空间填充曲线聚类是如何将扫描数据量压降 90% 的？",
+    "topic": "湖仓一体架构",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "common_mistakes": "为了省事给大宽表 80 个字段全部加上倒排索引，导致写入吞吐腰斩、BE 磁盘空间翻倍且后台 Compaction 严重积压。",
+    "date": "2026-12-01",
+    "difficulty": "L1",
+    "evidence_quote": "倒排索引为非前缀列建立词项到行号 RoaringBitmap 的精准映射，支持任意多列自由组合等值、范围与分词全文检索，在查询期通过位图交并直接定位命中的行号。",
+    "follow_up_questions": [
+      "如果某字段只有 2 个枚举值（如 `is_deleted` 0/1），给它建倒排索引效果好吗？为什么？",
+      "在日志检索场景下，Apache Doris 倒排索引相比 Elasticsearch 有哪些优势和仍然存在的生态短板？"
+    ],
+    "id": "q-bd-olap-inverted-index-l1",
+    "key_points": [
+      "清晰对比前缀索引（前 36B）、BloomFilter（高基数等值判否）与倒排索引（任意列等值/范围/分词）的能力边界",
+      "阐述多列自由筛选时通过倒排 RoaringBitmap 位运算交并直达行号的极速原理",
+      "指出在日志分析场景用 Doris 倒排索引 + ZSTD 替代 ES 通常可压降 60%~70% 存储与集群成本",
+      "强调按需建索引原则，控制写入 CPU 与 Compaction 放大开销"
+    ],
+    "level": "L1",
+    "lifecycle": "active",
+    "reference_answer": "前缀索引受限于 36 字节且只能服务最前面 2~3 列，而多维自由组合与日志检索正是 **倒排索引（Inverted Index）** 大显身手的战场：\n1）**三种主流 OLAP 索引精准分工**：\n   - **前缀索引**：最轻量零额外空间，只覆盖排序键前 36 字节定长列；\n   - **BloomFilter 索引**：适合高基数等值判定（如 UUID），只能判断「一定不存在」，存在误判率且不支持范围和分词模糊查；\n   - **倒排索引**：以「列值/分词 Term → 匹配行号列表（RoaringBitmap）」存储，既支持任意列的高效等值（`=` / `IN`）、数值范围（`>` / `BETWEEN`），还支持中文/英文分词全文检索（`MATCH_ANY` / `MATCH_ALL`），替代大量高成本 Elasticsearch 集群；\n2）**多条件组合秒级求交**：用户随机勾选 5 个非前缀维度过滤时，引擎直接读取 5 列的倒排 RoaringBitmap 做极速位运算 `AND`，算出精确命中的 200 个行号后再按需回表读列，彻底消灭全表解压扫描；\n3）**工程权衡与避坑**：倒排索引会带来约 15%~30% 的额外存储与写入建索引 CPU 开销，**切忌给全表 100 列无脑全建**，应仅针对真实高频过滤列和全文检索文本列按需建索引。",
+    "scenario": "客服工单与交易风控看板有 30 个筛选条件（订单号、手机号、错误码、商品关键词、渠道等），用户每次随机勾选其中 3~5 个组合查询，传统 36 字节前缀索引根本覆盖不到后面 25 个字段。",
+    "source_title": "Apache Doris 官方文档：Inverted Index（倒排索引与多维检索加速）",
+    "source_url": "https://doris.apache.org/docs/dev/key-features/inverted-index/",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）",
+      "Spark 离线调优与防倾斜"
+    ],
+    "title": "Doris / StarRocks 在高维任意组合筛选与日志全文检索场景下，倒排索引（Inverted Index）相比前缀索引和 BloomFilter 有何不可替代的优势？",
+    "topic": "OLAP 引擎与查询加速",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "difficulty": "L2",
+    "id": "q-bd-olap-lakehouse-federation-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "Apache Doris 官方文档：Lakehouse Overview（湖仓联邦查询与本地热缓存加速）",
+    "sub_tags": [
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "OLAP 引擎（Doris / StarRocks / CK）",
+      "存算分离与云原生调度"
+    ],
+    "title": "Doris / StarRocks 直接挂载 Hive / Paimon / Iceberg Catalog 做湖仓联邦查询时，为什么有时比内表慢 10 倍？如何通过元数据缓存、Data Cache 与物化视图拉齐性能？",
+    "topic": "OLAP 引擎与查询加速",
+    "track": "both",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "difficulty": "L2",
+    "id": "q-bd-clickhouse-mergetree-l2",
+    "level": "L2",
+    "lifecycle": "classic",
+    "locked": true,
+    "source_title": "ClickHouse 官方文档：ReplacingMergeTree Table Engine（去重语义与合并机制）",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "title": "ClickHouse 生产中为什么严禁高频使用 `ALTER TABLE UPDATE/DELETE`（Mutations），以及 `ReplacingMergeTree` 为什么查询时经常还能查出重复数据？",
+    "topic": "OLAP 引擎与查询加速",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "difficulty": "L2",
+    "id": "q-bd-platform-hdfs-rbf-federation-l2",
+    "level": "L2",
+    "lifecycle": "classic",
+    "locked": true,
+    "source_title": "美团技术团队：HDFS Federation在美团点评的应用与改进",
+    "sub_tags": [
+      "集群高可用、多活与灾备",
+      "Spark 离线调优与防倾斜"
+    ],
+    "title": "当单套 HDFS 集群文件数逼近 4 亿、NameNode JVM 堆内存超 150GB 且 RPC 频繁排队时，HDFS Federation 与 Router-Based Federation（RBF）如何横向破局？",
+    "topic": "大数据平台架构与成本",
+    "track": "consulting",
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "difficulty": "L2",
+    "id": "q-bd-platform-kyuubi-gateway-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "Apache Kyuubi 官方文档：Kyuubi Architecture（多租户 Serverless SQL 网关）",
+    "sub_tags": [
+      "Spark 离线调优与防倾斜",
+      "Flink 状态、Checkpoint 与反压"
+    ],
+    "title": "国内大厂为什么普遍在 Spark / Flink 之上搭建 Apache Kyuubi 统一 SQL 网关，而不是让 BI 看板和研发直接连 Spark ThriftServer？",
+    "topic": "大数据平台架构与成本",
+    "track": "consulting",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "difficulty": "L3",
+    "id": "q-bd-platform-multi-dc-dr-l3",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "美团技术团队：业务数据治理体系化思考与实践",
+    "sub_tags": [
+      "实时数仓与维表关联",
+      "数据安全、脱敏与合规",
+      "集群高可用、多活与灾备"
+    ],
+    "title": "金融与超大型互联网企业如何设计大数据平台「同城双活 / 异地容灾」架构？离线数仓、Kafka 实时流与 OLAP 集群分别如何做到 RPO/RTO 可控？",
+    "topic": "大数据平台架构与成本",
+    "track": "consulting",
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W49"
+  },
+  {
+    "common_mistakes": "把数据契约写成一份躺在 Wiki 里没人更新的 Word 文档，没有变成机器可校验的 CI/CD 自动卡点。",
+    "date": "2026-12-01",
+    "difficulty": "L1",
+    "evidence_quote": "数据契约以机器可校验的声明式规范显式约定上游生产者与下游消费者之间的 Schema、语义枚举、产出 SLA 与变更兼容规则，并将校验嵌入 CI/CD 发布卡点。",
+    "follow_up_questions": [
+      "业务研发常抱怨「加了数据契约卡点拖慢发版速度」，平台架构师如何设计机制降低业务方阻力？",
+      "如果上游业务确实必须做破坏性字段变更，标准的「双写兼容过渡期」流程怎么设计？"
+    ],
+    "id": "q-bd-gov-data-contract-l1",
+    "key_points": [
+      "定义 Data Contract 四要素：Schema 结构、业务语义与枚举值域、SLA 承诺、责任与血缘归属",
+      "核心价值在于 Shift-Left：把拦截点从「凌晨 4 点 DQC 救火」前移到「业务发版 PR 的 CI 卡点」",
+      "区分兼容变更（放行通知）与破坏性变更（阻断评审），配合 Schema Registry / DLQ 运行时兜底",
+      "给出务实推进路线：从 Top 20 核心交易/财务源表试点切入，避免一刀切阻力过大"
+    ],
+    "level": "L1",
+    "lifecycle": "active",
+    "reference_answer": "传统数仓最大的结构性悲剧是「业务研发只管写库不管下游，数仓研发永远在凌晨被动兜底」。**Data Contract（数据契约）** 就是把 API 接口契约思想引入数据生产端，核心由 4 部分组成：\n1）**机器可读的声明式契约（YAML/JSON）**：为每张核心源表 / Kafka Topic 显式定义四要素——**结构 Schema**（字段名、类型、非空）、**语义约束**（状态枚举值域与业务含义、金额单位是分还是元）、**SLA 承诺**（延迟上限、完整率）、**Owner 与下游血缘清单**；\n2）**Shift-Left（质量左移到业务发版 CI）**：业务团队提 DDL 变更或 Schema PR 时，CI 流水线自动拿新结构去对比 Data Contract 与 OpenLineage 下游血缘——若是向后兼容加列直接放行并通知；若是删列、改类型、改枚举含义等**破坏性变更**，CI 直接红灯拦截并强制 @下游数仓 Owner 评审确认后方可合入；\n3）**运行时网关/DQC 自动履约**：在 Kafka Schema Registry 或 ODS 接入层实时校验入库数据是否违约，违约消息自动路由至死信队列（DLQ）告警而非静默污染全仓；\n4）**务实落地策略**：切忌一上来要求全公司 5000 张表全签契约（推不动），应从公司最核心的 **Top 20 交易/财务/用户主表** 切入，跑通 ROI 后逐步扩面。",
+    "scenario": "业务后端同学为了重构把 MySQL `orders` 表的 `status` 字段含义从整型 `1=已支付` 改成 `1=待支付, 2=已支付`，事先没通知数仓团队，导致第二天凌晨 40 张下游报表和风控模型全线错乱。",
+    "source_title": "OpenLineage 官方文档：跨引擎字段级数据血缘标准与数据治理实践",
+    "source_url": "https://openlineage.io/docs/",
+    "sub_tags": [
+      "数据血缘、质量与 DQC"
+    ],
+    "title": "什么是现代数据治理中的「数据契约（Data Contract）」？如何通过契约把上游业务库改字段导致的数仓事故从「凌晨救火」左移到「发版前拦截」？",
+    "topic": "数据治理与资产安全",
+    "track": "consulting",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "difficulty": "L2",
+    "id": "q-bd-gov-masking-join-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "Apache Ranger 官方文档：企业级细粒度权限管控与动态脱敏架构",
+    "sub_tags": [
+      "数据安全、脱敏与合规"
+    ],
+    "title": "数据合规要求对手机号、身份证号全面加密脱敏，但风控与增长团队又必须按手机号做跨表多维 JOIN 和亿级精准去重，安全与可用性如何兼得？",
+    "topic": "数据治理与资产安全",
+    "track": "both",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "difficulty": "L3",
+    "id": "q-bd-gov-data-asset-roi-l3",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "美团技术团队：业务数据治理体系化思考与实践",
+    "sub_tags": [
+      "数据血缘、质量与 DQC"
+    ],
+    "title": "作为数据平台与治理架构师，如何在半年内推动落地「数据资产价值评估与僵尸资产自动治理闭环」，向管理层量化证明数据治理的真实 ROI？",
+    "topic": "数据治理与资产安全",
+    "track": "consulting",
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-05",
+    "difficulty": "L3",
+    "id": "q-1fbe7b7b",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "从代码生成到可信交付：美团 AIDE 数据研发 Agent 实践",
+    "sub_tags": [
+      "数据安全、脱敏与合规"
+    ],
+    "title": "AI-Native 数据研发平台如何划分可信交付边界与多 Agent 协同架构",
+    "topic": "大数据平台架构与成本",
+    "track": "both",
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-05",
+    "difficulty": "L2",
+    "id": "q-85653590",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "从代码生成到可信交付：美团 AIDE 数据研发 Agent 实践",
+    "sub_tags": [
+      "指标体系与 OneData 治理"
+    ],
+    "title": "数据研发知识库与语义层如何治理以避免越积累越不可靠",
+    "topic": "数据治理与资产安全",
+    "track": "consulting",
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-05",
+    "difficulty": "L2",
+    "id": "q-e3db6a69",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "从代码生成到可信交付：美团 AIDE 数据研发 Agent 实践",
+    "sub_tags": [
+      "数据血缘、质量与 DQC"
+    ],
+    "title": "数据研发 Agent 生产执行链路如何设计有限重试、自检与状态一致性保障",
+    "topic": "大数据平台架构与成本",
+    "track": "engineering",
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-05",
+    "difficulty": "L2",
+    "id": "q-40357af1",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "How Apache Doris optimizes Apache Fluss reads: from JNI conversion to native Arrow batches",
+    "sub_tags": [
+      "维度建模与数仓分层",
+      "Flink 状态、Checkpoint 与反压",
+      "实时数仓与维表关联"
+    ],
+    "title": "Doris 读取 Fluss 实时流数据在 JNI 链路消耗 78% CPU 的根因与 Arrow 原生批处理优化",
+    "topic": "OLAP 引擎与查询加速",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-05",
+    "difficulty": "L3",
+    "id": "q-fd8e5869",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "How Apache Doris optimizes Apache Fluss reads: from JNI conversion to native Arrow batches",
+    "sub_tags": [
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "维度建模与数仓分层",
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "title": "基于 Fluss 与 Paimon 的流湖一体 Union Read 边界对齐与历史分区主键点查架构设计",
+    "topic": "湖仓一体架构",
+    "track": "both",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-05",
+    "difficulty": "L3",
+    "id": "q-b681ce68",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "How Apache Doris optimizes Apache Fluss reads: from JNI conversion to native Arrow batches",
+    "sub_tags": [
+      "维度建模与数仓分层",
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "title": "高并发点查消除扫描瓶颈后 Doris FE/BE 规划调度成为新瓶颈的诊断与短路径演进",
+    "topic": "OLAP 引擎与查询加速",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-05",
+    "difficulty": "L2",
+    "id": "q-ea447ee7",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "StarRocks Monitor & Alert Guide_Part 3: Application Availability",
+    "sub_tags": [
+      "实时数仓与维表关联",
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "title": "StarRocks Routine Load 消费积压与单库写入事务超限的链路排查及调优",
+    "topic": "OLAP 引擎与查询加速",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-05",
+    "difficulty": "L2",
+    "id": "q-94002807",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "StarRocks Monitor & Alert Guide_Part 3: Application Availability",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）",
+      "集群高可用、多活与灾备"
+    ],
+    "title": "高频实时写入下 StarRocks Schema Change 失败的三类根因与三副本容灾边界",
+    "topic": "OLAP 引擎与查询加速",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-05",
+    "difficulty": "L3",
+    "id": "q-c9f3410f",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "StarRocks Monitor & Alert Guide_Part 3: Application Availability",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "title": "基础设施正常但查询雪崩：StarRocks 应用层可用性监控体系与应急止血架构设计",
+    "topic": "OLAP 引擎与查询加速",
+    "track": "both",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  }
+]

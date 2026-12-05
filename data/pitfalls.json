@@ -1,0 +1,528 @@
+[
+  {
+    "date": "2026-11-24",
+    "id": "pit-bd-small-files-nn-l1",
+    "level": "L3",
+    "lifecycle": "classic",
+    "locked": true,
+    "severity": "high",
+    "source_title": "美团技术团队：美团点评酒旅数据仓库建设实践（离线数仓分层与建模规范）",
+    "sub_tags": [
+      "Spark 离线调优与防倾斜",
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "集群高可用、多活与灾备"
+    ],
+    "title": "离线数仓与实时入湖无节制写入海量小文件，拖垮 HDFS NameNode 与对象存储查询",
+    "topic": "离线数仓建模与调优",
+    "track": "engineering",
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W48"
+  },
+  {
+    "date": "2026-11-25",
+    "id": "pit-bd-flink-idle-watermark-l1",
+    "level": "L3",
+    "lifecycle": "classic",
+    "locked": true,
+    "severity": "high",
+    "source_title": "Apache Flink 官方文档：Timely Stream Processing（Event Time 与 Watermark）",
+    "sub_tags": [
+      "Flink 状态、Checkpoint 与反压",
+      "实时数仓与维表关联"
+    ],
+    "title": "Flink 消费多分区 Kafka 时因个别分区夜间空闲，导致全局 Watermark 停滞、实时窗口集体不触发",
+    "topic": "Flink 实时计算与流批一体",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W48"
+  },
+  {
+    "date": "2026-11-28",
+    "id": "pit-bd-flink-state-oom-l2",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "severity": "high",
+    "source_title": "Apache Flink 官方博客：How to identify the source of backpressure?（反压定位与状态调优）",
+    "sub_tags": [
+      "Flink 状态、Checkpoint 与反压",
+      "实时数仓与维表关联",
+      "湖仓一体（Paimon / Iceberg / Hudi）"
+    ],
+    "title": "Flink SQL 双流 Join 与无界去重未配置 State TTL，运行数周后状态爆炸引发 Checkpoint 雪崩",
+    "topic": "Flink 实时计算与流批一体",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W48"
+  },
+  {
+    "date": "2026-11-29",
+    "id": "pit-bd-paimon-inline-compact-l3",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "severity": "high",
+    "source_title": "Apache Paimon 官方文档：Dedicated Compaction（读写分离压缩与 Deletion Vector 调优）",
+    "sub_tags": [
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "Flink 状态、Checkpoint 与反压",
+      "实时数仓与维表关联"
+    ],
+    "title": "Paimon 高频实时入湖未做读写分离，内联 Full Compaction 拖死写入作业 Checkpoint",
+    "topic": "湖仓一体架构",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W48"
+  },
+  {
+    "date": "2026-11-26",
+    "id": "pit-bd-doris-too-many-versions-l2",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "severity": "high",
+    "source_title": "Apache Doris 官方文档：Data Operation Error（Too Many Versions -235 排查指南）",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）",
+      "Flink 状态、Checkpoint 与反压",
+      "实时数仓与维表关联"
+    ],
+    "title": "高频微批逐条直写 Doris / StarRocks 触发「Too Many Versions (-235)」写入拒服务事故",
+    "topic": "OLAP 引擎与查询加速",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W48"
+  },
+  {
+    "date": "2026-11-30",
+    "id": "pit-bd-oss-list-cost-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "severity": "medium",
+    "source_title": "Apache Celeborn 官方文档：Remote Shuffle Service 与存算分离云原生架构",
+    "sub_tags": [
+      "Spark 离线调优与防倾斜",
+      "存算分离与云原生调度",
+      "湖仓一体（Paimon / Iceberg / Hudi）"
+    ],
+    "title": "存算分离迁移至对象存储后沿用老式 Hive Rename 提交，引发作业变慢与天价 API 请求账单",
+    "topic": "大数据平台架构与成本",
+    "track": "consulting",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-11-29",
+    "id": "pit-bd-gov-enum-silent-drop-l1",
+    "level": "L3",
+    "lifecycle": "classic",
+    "locked": true,
+    "severity": "high",
+    "source_title": "美团技术团队：美团酒旅数据治理实践",
+    "sub_tags": [
+      "维度建模与数仓分层",
+      "数据血缘、质量与 DQC"
+    ],
+    "title": "上游业务发版静默修改枚举值，数仓任务全绿但核心指标腰斩的「静默丢数」陷阱",
+    "topic": "数据治理与资产安全",
+    "track": "both",
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W48"
+  },
+  {
+    "date": "2026-11-27",
+    "id": "pit-bd-gov-join-fanout-l2",
+    "level": "L3",
+    "lifecycle": "classic",
+    "locked": true,
+    "severity": "high",
+    "source_title": "阿里云开发者社区：什么是 OneData？阿里数据中台实施方法论解读",
+    "sub_tags": [
+      "维度建模与数仓分层",
+      "数据血缘、质量与 DQC",
+      "实时数仓与维表关联"
+    ],
+    "title": "DWD/DWS 多表关联忽略维表主键唯一性校验，导致金额指标翻倍膨胀的「数据发散」事故",
+    "topic": "数据治理与资产安全",
+    "track": "engineering",
+    "vendor": "阿里云 / MaxCompute & Flink",
+    "vendor_id": "aliyun",
+    "week_key": "2026-W48"
+  },
+  {
+    "date": "2026-12-01",
+    "id": "pit-bd-spark-broadcast-driver-oom-l2",
+    "level": "L3",
+    "lifecycle": "classic",
+    "locked": true,
+    "severity": "high",
+    "source_title": "Apache Spark SQL 官方文档：Performance Tuning（AQE 自适应调优与数据倾斜优化）",
+    "sub_tags": [
+      "Spark 离线调优与防倾斜",
+      "维度建模与数仓分层",
+      "实时数仓与维表关联"
+    ],
+    "title": "Spark 盲目调大 Broadcast Join 阈值或强制 BROADCAST 维表，引发 Driver OOM 与全任务雪崩",
+    "topic": "离线数仓建模与调优",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "id": "pit-bd-flink-savepoint-compat-l2",
+    "level": "L3",
+    "lifecycle": "classic",
+    "locked": true,
+    "severity": "high",
+    "source_title": "Apache Flink 官方文档：Savepoints（生产作业升级与算子 UID 规范）",
+    "sub_tags": [
+      "Flink 状态、Checkpoint 与反压",
+      "实时数仓与维表关联"
+    ],
+    "title": "Flink 作业未显式指定算子 UID 导致业务发版升级后 Savepoint 无法恢复，数天实时状态清零",
+    "topic": "Flink 实时计算与流批一体",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "id": "pit-bd-iceberg-expire-running-l3",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "severity": "medium",
+    "source_title": "Apache Iceberg 官方维护文档：Snapshot 过期与长查询隔离",
+    "sub_tags": [
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "Spark 离线调优与防倾斜",
+      "Flink 状态、Checkpoint 与反压"
+    ],
+    "title": "湖仓 Snapshot 过期清理窗口过短，正在运行的离线回刷任务突发 FileNotFoundException 集体失败",
+    "topic": "湖仓一体架构",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "id": "pit-bd-olap-varchar-prefix-index-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "severity": "medium",
+    "source_title": "StarRocks 官方文档：Indexes（36 字节稀疏前缀索引与排序键设计）",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）",
+      "Spark 离线调优与防倾斜"
+    ],
+    "title": "Doris / StarRocks 建表将超长 VARCHAR 列放在排序键首位，导致 36 字节稀疏前缀索引截断失效",
+    "topic": "OLAP 引擎与查询加速",
+    "track": "engineering",
+    "vendor": "字节跳动 / 火山引擎",
+    "vendor_id": "bytedance",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "id": "pit-bd-platform-adhoc-oom-kill-l2",
+    "level": "L3",
+    "lifecycle": "classic",
+    "locked": true,
+    "severity": "high",
+    "source_title": "美团技术团队：研发团队资源成本优化实践",
+    "sub_tags": [
+      "Spark 离线调优与防倾斜",
+      "集群高可用、多活与灾备",
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "title": "BI 自助分析大查询与核心早报共用资源队列，一条笛卡尔积 SQL 打挂整个计算池",
+    "topic": "大数据平台架构与成本",
+    "track": "consulting",
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "id": "pit-bd-gov-metric-drift-l1",
+    "level": "L3",
+    "lifecycle": "classic",
+    "locked": true,
+    "severity": "high",
+    "source_title": "阿里云开发者社区：什么是 OneData？阿里数据中台实施方法论解读",
+    "sub_tags": [
+      "指标体系与 OneData 治理",
+      "维度建模与数仓分层"
+    ],
+    "title": "BI 看板端各自写私有聚合表达式，导致同一份 DWS 宽表衍生出 5 套互相打架的「转化率」口径",
+    "topic": "数据治理与资产安全",
+    "track": "consulting",
+    "vendor": "阿里云 / MaxCompute & Flink",
+    "vendor_id": "aliyun",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "id": "pit-bd-spark-dynamic-partition-oom-l2",
+    "level": "L3",
+    "lifecycle": "classic",
+    "locked": true,
+    "severity": "high",
+    "source_title": "Apache Spark SQL 官方文档：Performance Tuning（分桶 Join、动态分区与小文件治理）",
+    "sub_tags": [
+      "Spark 离线调优与防倾斜",
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "title": "Spark 离线写入开启动态分区覆盖未按分区重分布，引发单 Task 同时打开数千文件 Writer 触发 OOM",
+    "topic": "离线数仓建模与调优",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "id": "pit-bd-flink-cdc-multitable-conn-storm-l2",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "severity": "high",
+    "source_title": "Apache Flink CDC 官方文档：MySQL CDC Connector（无锁并发增量快照与 Source 复用）",
+    "sub_tags": [
+      "实时数仓与维表关联",
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "Flink 状态、Checkpoint 与反压"
+    ],
+    "title": "数百张 MySQL 表各自独立起 Flink CDC 作业直连业务库，触发 Binlog Dump 带宽与连接数打满事故",
+    "topic": "Flink 实时计算与流批一体",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "id": "pit-bd-flink-2pc-tx-timeout-l2",
+    "level": "L3",
+    "lifecycle": "classic",
+    "locked": true,
+    "severity": "high",
+    "source_title": "Apache Flink 官方文档：Kafka Connector（Exactly-Once 两阶段提交与事务超时）",
+    "sub_tags": [
+      "Flink 状态、Checkpoint 与反压",
+      "实时数仓与维表关联",
+      "湖仓一体（Paimon / Iceberg / Hudi）"
+    ],
+    "title": "Flink 写 Kafka 开启 Exactly-Once 两阶段提交时，事务超时时间小于 Checkpoint 间隔/重启耗时引发数据丢失与作业死循环",
+    "topic": "Flink 实时计算与流批一体",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "id": "pit-bd-paimon-partial-seq-overwrite-l2",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "severity": "high",
+    "source_title": "Apache Paimon 官方文档：Merge Engine — Partial Update（多流拼宽与 Sequence Group）",
+    "sub_tags": [
+      "湖仓一体（Paimon / Iceberg / Hudi）"
+    ],
+    "title": "Paimon Partial-Update 多流拼宽未配 Sequence Group 且误传空字符串，导致历史宽表字段被静默洗空或旧值回退",
+    "topic": "湖仓一体架构",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "id": "pit-bd-clickhouse-mutation-storm-l2",
+    "level": "L3",
+    "lifecycle": "classic",
+    "locked": true,
+    "severity": "high",
+    "source_title": "ClickHouse 官方文档：ALTER Statements & Mutations（异步整分片重写机制）",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）",
+      "Flink 状态、Checkpoint 与反压"
+    ],
+    "title": "在 ClickHouse 生产大表上高频执行 `ALTER TABLE UPDATE/DELETE`，引发整分片重写 IO 雪崩",
+    "topic": "OLAP 引擎与查询加速",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "id": "pit-bd-oss-public-endpoint-bill-l2",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "severity": "high",
+    "source_title": "Apache Doris 官方文档：Compute-Storage Decoupled Overview（存算分离与对象存储成本治理）",
+    "sub_tags": [
+      "存算分离与云原生调度",
+      "大数据 FinOps 与降本增效",
+      "Spark 离线调优与防倾斜"
+    ],
+    "title": "湖仓联邦查询与 Spark 存算分离误配对象存储公网 Endpoint，单月突发数十万天价出站流量账单",
+    "topic": "大数据平台架构与成本",
+    "track": "consulting",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "id": "pit-bd-gov-unsalted-md5-pii-l2",
+    "level": "L3",
+    "lifecycle": "classic",
+    "locked": true,
+    "severity": "high",
+    "source_title": "Apache Ranger 官方文档：企业级细粒度权限管控与动态脱敏架构",
+    "sub_tags": [
+      "数据安全、脱敏与合规",
+      "Spark 离线调优与防倾斜"
+    ],
+    "title": "使用不加盐的裸 MD5 / SHA256 对手机号与身份证号脱敏，几分钟即被彩虹表全量还原引发合规事故",
+    "topic": "数据治理与资产安全",
+    "track": "both",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-01",
+    "id": "pit-bd-gov-zombie-blind-drop-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "severity": "medium",
+    "source_title": "美团技术团队：业务数据治理体系化思考与实践",
+    "sub_tags": [
+      "大数据 FinOps 与降本增效",
+      "数据安全、脱敏与合规",
+      "数据血缘、质量与 DQC"
+    ],
+    "title": "FinOps 存储清理仅凭「90 天无查询」盲目物理删表，误删年终财务审计底表导致无法还原",
+    "topic": "数据治理与资产安全",
+    "track": "consulting",
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-05",
+    "id": "k-f1ad0b27",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "severity": "medium",
+    "source_title": "从代码生成到可信交付：美团 AIDE 数据研发 Agent 实践",
+    "sub_tags": [
+      "指标体系与 OneData 治理"
+    ],
+    "title": "数据语义层自动编译已上线代码导致指标口径漂移与知识库退化",
+    "topic": "数据治理与资产安全",
+    "track": "both",
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-05",
+    "id": "k-44be0831",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "severity": "medium",
+    "source_title": "How Apache Doris optimizes Apache Fluss reads: from JNI conversion to native Arrow batches",
+    "sub_tags": [
+      "维度建模与数仓分层",
+      "Flink 状态、Checkpoint 与反压",
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "title": "Doris 通过 JNI 读取 Fluss 日志表引发列转行再转列算力黑洞",
+    "topic": "OLAP 引擎与查询加速",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-05",
+    "id": "k-2c4e07c0",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "severity": "medium",
+    "source_title": "How Apache Doris optimizes Apache Fluss reads: from JNI conversion to native Arrow batches",
+    "sub_tags": [
+      "维度建模与数仓分层",
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "title": "Doris 查询 Fluss 主键表及过期历史分区退化为全表与扫湖扫描导致吞吐暴跌",
+    "topic": "湖仓一体架构",
+    "track": "both",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-05",
+    "id": "k-f6ef2dac",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "severity": "high",
+    "source_title": "StarRocks Monitor & Alert Guide_Part 3: Application Availability",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "title": "StarRocks 写入积压与主键表 Publish 索引构建阻塞导致导入失败",
+    "topic": "OLAP 引擎与查询加速",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "2026-12-05",
+    "id": "k-5bf01130",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "severity": "medium",
+    "source_title": "StarRocks Monitor & Alert Guide_Part 3: Application Availability",
+    "sub_tags": [
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "title": "StarRocks Schema Change 默认 2GB 内存受限与高频写入副本不一致导致变更失败",
+    "topic": "OLAP 引擎与查询加速",
+    "track": "engineering",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  }
+]

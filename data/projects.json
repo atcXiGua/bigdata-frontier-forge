@@ -1,0 +1,508 @@
+[
+  {
+    "adr_decisions": [
+      {
+        "alternatives": "每日全量快照分区表 / 直接覆盖不留历史",
+        "decision": "核心 4 亿行会员/订单状态维表采用「按月归档闭链区 + 活跃开链区」极限拉链表（SCD Type 2）",
+        "rationale": "日变更率仅 2.5%，全量快照年存储超 300TB；按月归档历史闭链区既保留任意历史日期精准切片回溯，又避免标准拉链表运行数年后全表扫性能退化。"
+      },
+      {
+        "alternatives": "继续扩容本地盘 YARN ESS / 盲目调大 Executor 内存",
+        "decision": "百 GB 以上大宽表 Join 全面切换 Apache Celeborn Remote Shuffle Service",
+        "rationale": "传统 ESS 的 M×R 随机小读 IO 与本地盘耦合导致频繁 FetchFailed 级联重算；Celeborn 按 Partition 顺序写 + 两副本彻底消灭重算，并让计算节点无状态化支撑夜间弹性扩容。"
+      },
+      {
+        "alternatives": "全部规则一刀切强阻断 / 只告警不阻断",
+        "decision": "DQC 强阻断仅绑定确定性不变量（维表主键唯一 + 跨层总账误差 < 0.1%），波动类走 WARN",
+        "rationale": "避免大促流量翻倍引发误报卡死早报，同时 100% 拦住 Left Join 发散翻倍与上游改枚举静默丢数两类致命事故。"
+      }
+    ],
+    "architecture_evolution": {
+      "after_design": "ODS (Parquet+ZSTD 原样留档) → DWD/DIM (Kimball 总线矩阵 + 亿级拉链表 + DQC 主键/总账强阻断) → DWS (按用户/商户/类目公共轻度汇总) → ADS (极简输出 Doris)；计算底座升级 Spark 3.5 AQE + Apache Celeborn Push-Based RSS + P0 关键路径基线抢占队列。",
+      "before_pain": "ODS 贴源表 → 烟囱式个人临时宽表 → BI 看板各自重算；Spark 2.x 本地 ESS Shuffle 频繁盘满重算；无 DQC 门禁与基线关键路径监控。",
+      "diagram_id": "d-domestic-dw-layers"
+    },
+    "background": "早期业务野蛮生长，30 余名分析师直接从 ODS 贴源表各自手写 500 行 SQL 出看板：导致 GMV/有效单量口径 5 个部门 4 套数字；凌晨大宽表 Join 因头部大商户和 NULL 热点频发单 Task 卡死 1 小时与本地盘打满 `FetchFailed`；核心早报每月破线 3~4 次。",
+    "date": "2026-12-01",
+    "domain_scene": "电商交易 / 离线数仓",
+    "evidence_quote": "通过总线矩阵统一一致性维度、四层分层收敛公共计算，并结合 Spark 3.x AQE、热点拆分与 Celeborn RSS 消除 Shuffle 瓶颈，是国内电商离线数仓稳定产出的核心实践。",
+    "id": "proj-ecommerce-dw-spark-l1",
+    "incident_war_stories": [
+      {
+        "fix": "抽样定位热点 Key 分为无效 NULL 与真大商户两类：NULL 加随机前缀打散，真大商户走「热点 Key 单独 Broadcast + 普通 Key 走 AQE skewJoin 再 UNION ALL」，整体耗时从 145 分钟骤降至 26 分钟。",
+        "linked_pitfall_id": "pit-bd-spark-broadcast-driver-oom-l2",
+        "symptom": "999 个 Task 90 秒结束，唯独 1 个 Task 疯狂磁盘 Spill 最终 Executor OOM 触发早报破线。",
+        "title": "大促凌晨头部 TOP 10 商户导致单个 Task Shuffle Read 48GB 卡死 1 小时"
+      },
+      {
+        "fix": "强制回刷模板追加 `DISTRIBUTE BY dt, CAST(RAND()*N AS INT)` 并启用 ZSTD，将单文件稳态控制在 128MB~256MB，文件总数压降 94%。",
+        "linked_pitfall_id": "pit-bd-small-files-nn-l1",
+        "symptom": "Spark 写动态分区未重分布，单 Task 同时打开数百 Parquet Writer 触发 OOM 且 Listing 耗时暴增 8 分钟。",
+        "title": "历史 365 天动态分区补数瞬间制造 7 万个碎文件打满 NameNode RPC"
+      }
+    ],
+    "interviewer_drills": [
+      {
+        "high_score_hint": "答法要体现工程+治理双修：先做「最痛的 3 张公共宽表」让分析师发现查 DWS 比自己写 500 行 SQL 快 10 倍；再配合调度权限逐步收口 ODS 直连白名单 + 定期通报跨层引用率。",
+        "q": "你们怎么说服 30 个习惯直接查 ODS 写报表的数据分析师配合迁到 DWD/DWS 四层规范的？"
+      },
+      {
+        "high_score_hint": "点出 AQE skewJoin 在多表连续非标准 Join、非 SortMergeJoin（如自定义 UDAF 聚合倾斜）或倾斜分区伴随极大 Broadcast 阈值时不会自动触发，因此大商户聚合仍需两阶段加盐或热点分离。",
+        "q": "开启 Spark AQE skewJoin 后，为什么你们还要手动做大商户热点拆分？AQE 哪些场景失效？"
+      },
+      {
+        "high_score_hint": "强调生产拉链表不能原地无备份覆盖：保留近 7 天按 `dt` 分区的完整拉链镜像（或通过 Iceberg/Paimon Snapshot Time Travel 秒级回退到 3 天前快照再顺序重算）。",
+        "q": "拉链表重跑 3 天前的历史分区时，如何防止把最近 2 天已经闭链的数据写脏？"
+      },
+      {
+        "high_score_hint": "1) 沿关键路径定位唯一阻塞节点并区分排队/长尾/报错；2) 抢占非核心 P2/P3 队列资源切应急高配模板；3) 严禁盲目跳过 DQC 强阻断，若真破线提前 30 分钟同步业务开昨日口径兜底。",
+        "q": "凌晨 04:30 基线预警提示早报可能破线，你的值班止血 SOP 前三步是什么？"
+      }
+    ],
+    "lab_preset": {
+      "label": "载入本项目 12 亿行倾斜场景 (Spark 计算器)",
+      "params": {
+        "coresPerNode": 32,
+        "nodes": 32,
+        "ramPerNodeGB": 128,
+        "rssEnabled": "celeborn",
+        "shuffleDataGB": 640,
+        "skewPct": 24
+      },
+      "tool": "spark"
+    },
+    "level": "L1",
+    "lifecycle": "active",
+    "linked_assets": {
+      "diagrams": [
+        "d-domestic-dw-layers"
+      ],
+      "pitfalls": [
+        "pit-bd-small-files-nn-l1",
+        "pit-bd-spark-broadcast-driver-oom-l2"
+      ],
+      "prompts": [
+        "p-bd-dw-zipper-sql-l1",
+        "p-bd-spark-aqe-skew-l2",
+        "p-bd-spark-celeborn-rss-l3"
+      ],
+      "questions": [
+        "q-bd-dw-layers-l0",
+        "q-bd-spark-skew-l2",
+        "q-bd-spark-celeborn-rss-l3"
+      ]
+    },
+    "resume_bullets": [
+      "主导日增 12 亿行电商离线数仓 Kimball 四层重构，通过总线矩阵与 DWS 公共主题域收敛消灭 60%+ 烟囱式重复开发，公共算力成本压降 46%。",
+      "落地 Spark 3.5 AQE + 热点分离两阶段加盐 + Apache Celeborn RSS 架构，根治大促长尾倾斜与 FetchFailed 重算，核心订单宽表耗时由 145 分钟压降至 26 分钟（-82%）。",
+      "搭建 P0 早报关键路径破线预测与 DQC 强弱阻断门禁（主键唯一 + ODS↔DWD 总账对账），核心经营早报 08:30 SLA 从 91.5% 提升至 99.9%。"
+    ],
+    "scale_metrics": [
+      {
+        "after": "12 亿行/天",
+        "before": "6 亿行/天",
+        "delta": "吞吐 2x",
+        "label": "日增交易与埋点"
+      },
+      {
+        "after": "99.9%",
+        "before": "91.5% (月破线 3 次)",
+        "delta": "全年近零破线",
+        "label": "核心早报 08:30 SLA"
+      },
+      {
+        "after": "26 分钟",
+        "before": "145 分钟 (长尾卡死)",
+        "delta": "-82% 耗时",
+        "label": "大宽表 Join 耗时"
+      },
+      {
+        "after": "DWS 公共复用",
+        "before": "烟囱式重复扫描",
+        "delta": "-46% 算力",
+        "label": "公共层计算成本"
+      }
+    ],
+    "source_title": "美团技术团队：美团点评酒旅数据仓库建设实践（离线数仓分层与建模规范）",
+    "source_url": "https://tech.meituan.com/2017/05/26/hotel-dw-layer-topic.html",
+    "stack_tags": [
+      "Spark 3.5",
+      "AQE",
+      "Apache Celeborn",
+      "Kimball 四层建模",
+      "拉链表 SCD2",
+      "DQC 强阻断"
+    ],
+    "sub_tags": [
+      "Spark 离线调优与防倾斜",
+      "维度建模与数仓分层",
+      "集群高可用、多活与灾备"
+    ],
+    "subtitle": "L1 公开标杆项目：把烟囱式 Hive 报表重构成可复用四层数仓，彻底根治大促数据倾斜与凌晨早报破线",
+    "title": "日增 10 亿行电商离线数仓重构：Kimball 四层建模、Spark AQE/Celeborn 倾斜治理与早报 SLA 99.9% 保障",
+    "topic": "离线数仓建模与调优",
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan"
+  },
+  {
+    "date": "2026-12-01",
+    "domain_scene": "本地生活 / 实时湖仓一体",
+    "id": "proj-realtime-lakehouse-paimon-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "scale_metrics": [
+      {
+        "after": "25 万 QPS",
+        "before": "8 万 QPS (频繁反压)",
+        "delta": "3.1x 抗压",
+        "label": "大促实时写入峰值"
+      },
+      {
+        "after": "< 0.02%",
+        "before": "3.2% (3 天人工对账)",
+        "delta": "流批同源",
+        "label": "流批 GMV 口径偏差"
+      },
+      {
+        "after": "0.4 TB (下沉 Paimon)",
+        "before": "3.8 TB RocksDB",
+        "delta": "-89% 状态",
+        "label": "订单宽表 Flink 状态"
+      },
+      {
+        "after": "流批一体单链路",
+        "before": "Lambda 双链路维护",
+        "delta": "-44% TCO",
+        "label": "实时+离线总计算成本"
+      }
+    ],
+    "source_title": "Apache Paimon 官方文档：Dedicated Compaction（读写分离压缩与 Deletion Vector 调优）",
+    "stack_tags": [
+      "Flink 1.18",
+      "Flink CDC",
+      "Apache Paimon",
+      "Deletion Vector",
+      "Partial-Update",
+      "Apache Doris"
+    ],
+    "sub_tags": [
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "实时数仓与维表关联",
+      "Flink 状态、Checkpoint 与反压"
+    ],
+    "subtitle": "L2 进阶实战项目：消灭 Lambda 双套代码与 3% 口径偏差，用 Paimon Partial-Update + 读写分离 Compaction 压降 58% 实时状态成本",
+    "title": "本地生活 25 万 QPS 流批一体实时湖仓：MySQL CDC → Kafka → Flink → Paimon → Doris 架构演进",
+    "topic": "湖仓一体架构",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn"
+  },
+  {
+    "date": "2026-12-01",
+    "domain_scene": "增长运营 / 实时多维 OLAP",
+    "id": "proj-olap-growth-bitmap-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "scale_metrics": [
+      {
+        "after": "280 毫秒",
+        "before": "15.4 秒 (高频超时)",
+        "delta": "提速 55x",
+        "label": "看板 P99 查询耗时"
+      },
+      {
+        "after": "420 毫秒出数",
+        "before": "BE OOM 失败",
+        "delta": "零 OOM",
+        "label": "90 天任意维度精准 UV"
+      },
+      {
+        "after": "1,600 QPS",
+        "before": "180 QPS 满载",
+        "delta": "8.8x 并发",
+        "label": "核心大屏高并发 QPS"
+      },
+      {
+        "after": "热 30 天内表 + 冷查湖",
+        "before": "全量进 OLAP 内表",
+        "delta": "-62% 存储费",
+        "label": "2 年历史查询存储成本"
+      }
+    ],
+    "source_title": "Apache Doris 官方文档：BITMAP（RoaringBitmap 精准去重与人群圈选）",
+    "stack_tags": [
+      "Apache Doris",
+      "StarRocks",
+      "RoaringBitmap",
+      "异步物化视图",
+      "倒排索引",
+      "Workload Group"
+    ],
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）",
+      "Spark 离线调优与防倾斜",
+      "实时数仓与维表关联"
+    ],
+    "subtitle": "L2 进阶实战项目：攻克任意 90 天多维精准 UV 去重 OOM 难题，将运营大屏 P99 从 15 秒压至 280 毫秒",
+    "title": "千万级 DAU 实时增长分析与人群圈选平台：Doris/StarRocks RoaringBitmap、异步 MV 与湖仓联邦",
+    "topic": "OLAP 引擎与查询加速",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn"
+  },
+  {
+    "date": "2026-12-01",
+    "domain_scene": "平台架构 / FinOps 降本与安全治理",
+    "id": "proj-platform-finops-governance-l3",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "scale_metrics": [
+      {
+        "after": "1,390 万/年",
+        "before": "2,400 万/年",
+        "delta": "-42% (省千万+)",
+        "label": "年度大数据总 TCO"
+      },
+      {
+        "after": "47% (K8s 潮汐混部)",
+        "before": "18% (在离线割裂)",
+        "delta": "+29pp 利用率",
+        "label": "集群综合 CPU 利用率"
+      },
+      {
+        "after": "回收 1.8 PB + ZSTD",
+        "before": "年增 80% 失控",
+        "delta": "-54% 存储费",
+        "label": "僵尸存储与冷数据回收"
+      },
+      {
+        "after": "0 次 (契约+血缘)",
+        "before": "6 次/季度",
+        "delta": "100% 事前拦截",
+        "label": "上游变更/敏感泄露 P0"
+      }
+    ],
+    "source_title": "OpenLineage 官方文档：跨引擎字段级数据血缘标准与数据治理实践",
+    "stack_tags": [
+      "Spark on K8s",
+      "YuniKorn",
+      "FinOps 成本账单",
+      "OSS/EC 冷热分层",
+      "OpenLineage",
+      "Apache Ranger",
+      "Data Contract"
+    ],
+    "sub_tags": [
+      "大数据 FinOps 与降本增效",
+      "存算分离与云原生调度",
+      "数据血缘、质量与 DQC"
+    ],
+    "subtitle": "L3 架构深水项目：用透明成本账单、三阶段僵尸治理、云原生潮汐混部与字段血缘安全门禁，交出可量化年度千万级降本答卷",
+    "title": "千节点存算分离云原生降本 42% 与企业级数据治理闭环：K8s 混部、FinOps、OpenLineage 与 Ranger 脱敏",
+    "topic": "大数据平台架构与成本",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn"
+  },
+  {
+    "adr_decisions": [
+      {
+        "alternatives": "全量广播维表加载进 TaskManager 堆内存 / 同步直查 MySQL 从库",
+        "decision": "高基数商品/用户维表全面采用「Async I/O + Partial LRU Cache + TTL 抖动」，禁止同步 Lookup 直连 MySQL",
+        "rationale": "商品与用户画像维表超千万行，全量广播极易触发 TM OOM；Async + LRU Partial Cache 将 97%+ 热 Key 拦截在本地内存，并通过 TTL 随机抖动杜绝整点缓存雪崩。"
+      },
+      {
+        "alternatives": "继续使用 HashMapStateBackend 堆内存状态",
+        "decision": "切换 EmbeddedRocksDBStateBackend + 增量 Checkpoint + 状态 TTL 后台压缩清理，并显式开启 Managed Memory 托管配额",
+        "rationale": "亿级用户滑窗风控状态超百 GB，堆内存方案 GC 停顿不可控；RocksDB 落本地 NVMe 盘配合增量 Checkpoint 将快照耗时由 3 分钟压至 6.5 秒。"
+      },
+      {
+        "alternatives": "单纯把算子并行度从 64 拉到 256",
+        "decision": "大促热销 SKU / 头部商户聚合采用 MiniBatch + Local-Global 两阶段预聚合，结合火焰图前置压测",
+        "rationale": "热点 Key 永远哈希到同一个 Subtask，盲目扩并行度无法缓解单核打满；微批攒批 + 本地预聚合先压掉 90% 重复累加，再做全局汇总彻底消除长尾反压。"
+      }
+    ],
+    "architecture_evolution": {
+      "after_design": "Kafka 多分区（配置 `withIdleness(60s)` 与 Watermark Alignment）→ Flink 1.19 Async I/O + Partial LRU Cache（Redis 兜底）→ MiniBatch + Local-Global 两阶段聚合（打散大商户热点）→ RocksDB 增量 Checkpoint + Unaligned Barrier 应急开关 → 双写 Doris 实时大屏与风控引擎。",
+      "before_pain": "Kafka 订单流 → Flink 同步阻塞查 MySQL 维表 → 无 TTL 无限膨胀 Heap 状态 → 全量 Checkpoint 频繁超时且空闲分区卡死事件时间窗口。",
+      "diagram_id": "d-flink-realtime-pipeline"
+    },
+    "background": "大促前夕核心实时交易大屏与风控特征宽表频发警报：每逢整点营销脉冲流量，Flink 作业因同步维表 Lookup Join 阻塞 Task 线程导致全链路 100% 反压，Barrier 无法下发引发 Checkpoint 连续超时、Kafka 消费滞后（Lag）飙升至数百万条，甚至把上游风控 MySQL 维表从库打满。",
+    "date": "2026-12-05",
+    "domain_scene": "实时风控 / 交易大屏",
+    "evidence_quote": "结合 Flink Web UI Task 反压比率、Subtask 火焰图定位瓶颈算子，并通过 Async 维表缓存、RocksDB 增量 Checkpoint 与 Watermark 对齐消除全链路反压，是实时作业高可用的核心路径。",
+    "id": "proj-flink-realtime-risk-gmv-l1",
+    "incident_war_stories": [
+      {
+        "fix": "排查发现消费组中 1 个空闲分区长期无新消息拉低全局最小 Watermark；统一在 Source WatermarkStrategy 强制配置 `withIdleness(Duration.ofSeconds(60))` 与迟到侧输出流（SideOutput）补偿。",
+        "linked_pitfall_id": "pit-bd-flink-idle-watermark-l1",
+        "symptom": "大屏曲线突然横盘归零，作业无报错无反压，但 Watermark 死锁在半小时前。",
+        "title": "凌晨低峰期某冷门大区 Kafka 分区断流 3 分钟导致全站实时窗口 0 输出"
+      },
+      {
+        "fix": "定位为 RocksDB Block Cache 与 Write Buffer 堆外内存未受控导致容器 RSS 越界；开启 `state.backend.rocksdb.memory.managed: true`、限制 `write-buffer-ratio` 并为核心状态强制绑定 `StateTtlConfig`。",
+        "linked_pitfall_id": "pit-bd-flink-state-oom-l2",
+        "symptom": "堆内内存仅占 55%，进程却周期性被宿主机 OOM Killer 强杀重启。",
+        "title": "Flink 作业上线 14 天后 TaskManager 容器被 K8s OOMKilled，但 JVM Heap 监控正常"
+      }
+    ],
+    "interviewer_drills": [
+      {
+        "high_score_hint": "逆流排查法：1) 在 Web UI 沿 DAG 找「最后一个上游 High、自身 Low/OK 但 Busy 100%」的根因算子；2) 对该算子直接采 30s 火焰图看热点栈（Socket Read=维表/Sink IO，RocksDB Compaction=盘 IO，GC 线程=堆压力），不靠猜。",
+        "q": "线上 Flink 作业全链路飘红反压时，你怎么在 3 分钟内区分是 Source 慢、维表 IO 慢、GC 卡顿还是 Sink 顶不住？"
+      },
+      {
+        "high_score_hint": "启用 Flink Watermark Alignment（`withWatermarkAlignment`）对超前源组限流对齐，同时严格设置双流 `StateTtlConfig` 与按事件时间窗口约束，绝不做无界双流 Join。",
+        "q": "双流 Join 追数时，一条流跑得飞快把另一条流远远甩开导致 RocksDB 撑爆，怎么架构级解？"
+      },
+      {
+        "high_score_hint": "Unaligned CP 会把正在网络 Buffer 中飞行的 in-flight 数据一并快照落盘，导致快照体积暴涨且恢复阶段受并行度限制；生产上推荐作为反压兜底（配 `aligned-checkpoint-timeout` 降级触发）而非替代根因治理。",
+        "q": "开启 Unaligned Checkpoint 后为什么仍要谨慎使用，它有什么隐藏代价？"
+      },
+      {
+        "high_score_hint": "Kafka `transaction.max.timeout.ms` 必须大于 Flink 作业的 `transaction.timeout.ms` 且后者需覆盖「Checkpoint 间隔 + 最大重启恢复耗时」，否则重启提交阶段旧事务已被 Broker 过期中止。",
+        "q": "如果 Flink 写 Kafka 要保证端到端 Exactly-Once（2PC），为什么 Broker 事务超时配置不当会导致作业重启丢数或失败？"
+      }
+    ],
+    "lab_preset": {
+      "label": "载入本项目 18 万 QPS 实时风控场景 (Flink 反压模拟器)",
+      "params": {
+        "cpIntervalSec": 60,
+        "diskTier": "nvme",
+        "eventBytes": 320,
+        "lookupMode": "async_lru",
+        "parallelism": 96,
+        "peakQpsK": 180,
+        "uniqueKeysM": 45
+      },
+      "tool": "flink"
+    },
+    "level": "L1",
+    "lifecycle": "active",
+    "linked_assets": {
+      "diagrams": [
+        "d-flink-realtime-pipeline"
+      ],
+      "pitfalls": [
+        "pit-bd-flink-idle-watermark-l1",
+        "pit-bd-flink-state-oom-l2",
+        "pit-bd-flink-2pc-tx-timeout-l2"
+      ],
+      "prompts": [
+        "p-bd-flink-rocksdb-cp-l2",
+        "p-bd-flink-backpressure-runbook-l3",
+        "p-bd-flink-cdc-lookup-sql-l2"
+      ],
+      "questions": [
+        "q-bd-flink-backpressure-l3",
+        "q-bd-flink-lookup-join-l2",
+        "q-bd-flink-watermark-l1",
+        "q-bd-flink-watermark-alignment-l2"
+      ]
+    },
+    "resume_bullets": [
+      "主导大促核心实时风控与交易大屏 Flink 1.19 链路重构，通过 Async I/O + Partial LRU 维表缓存与 MiniBatch Local-Global 两阶段聚合，将峰值稳态吞吐从 4.5 万提至 18 万 QPS（4x）、P99 延迟由 42s 压降至 1.8s。",
+      "落地 EmbeddedRocksDB 增量 Checkpoint、托管堆外内存与 State TTL 清理机制，彻底根治运行期容器 OOMKilled，Checkpoint 耗时从 185s 降至 6.5s（-96%）。",
+      "建立基于 Web UI Backpressure 比率 + Subtask 火焰图的 5 分钟反压止血 SOP 与 Watermark 空闲分区/对齐防线，大促全周期实现零人工救火与零丢数。"
+    ],
+    "scale_metrics": [
+      {
+        "after": "18 万 QPS 稳态",
+        "before": "4.5 万 QPS (即反压)",
+        "delta": "吞吐 4x",
+        "label": "大促峰值吞吐"
+      },
+      {
+        "after": "1.8 秒",
+        "before": "42 秒 (高峰雪崩)",
+        "delta": "-95% 延迟",
+        "label": "端到端实时延迟 (P99)"
+      },
+      {
+        "after": "6.5 秒",
+        "before": "185 秒 (频繁超时)",
+        "delta": "-96% 耗时",
+        "label": "Checkpoint 平均耗时"
+      },
+      {
+        "after": "1,400 QPS (LRU 缓存命中 97.7%)",
+        "before": "6.2 万 QPS (压垮 MySQL)",
+        "delta": "-97% 外部查询",
+        "label": "外部维表库 QPS 冲击"
+      }
+    ],
+    "source_title": "Apache Flink 官方博客：How to identify the source of backpressure?（反压定位与状态调优）",
+    "source_url": "https://flink.apache.org/2021/07/07/how-to-identify-the-source-of-backpressure/",
+    "stack_tags": [
+      "Apache Flink 1.19",
+      "RocksDB 增量 CP",
+      "Async LRU Lookup",
+      "Watermark 对齐",
+      "Kafka EOS",
+      "FlameGraph 反压定位"
+    ],
+    "sub_tags": [
+      "Flink 状态、Checkpoint 与反压",
+      "实时数仓与维表关联",
+      "Spark 离线调优与防倾斜"
+    ],
+    "subtitle": "L1 公开标杆项目：把频繁 OOM 与 Checkpoint 超时的实时作业重构成稳扛大促 5 倍洪峰的毫秒级流计算链路",
+    "title": "大促 18 万 QPS 实时交易大屏与风控宽表：Flink Async 维表、RocksDB 增量 Checkpoint 与反压 5 分钟止血体系",
+    "topic": "Flink 实时计算与流批一体",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn"
+  },
+  {
+    "date": "2026-12-05",
+    "domain_scene": "数据治理 / 安全合规",
+    "id": "proj-enterprise-data-governance-dqc-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "scale_metrics": [
+      {
+        "after": "2 起/月",
+        "before": "42 起/月",
+        "delta": "-95% 口径冲突",
+        "label": "口径不一致争议工单"
+      },
+      {
+        "after": "0 次/半年",
+        "before": "6 次/季度 (P0/P1)",
+        "delta": "P0 静默事故清零",
+        "label": "上游变更静默事故"
+      },
+      {
+        "after": "9 分钟 (血缘一键回溯)",
+        "before": "165 分钟 (人肉翻 SQL)",
+        "delta": "-94% 排查耗时",
+        "label": "数据故障定位 MTTR"
+      },
+      {
+        "after": "100% (KMS HMAC + Ranger)",
+        "before": "62% (裸 MD5 / 越权)",
+        "delta": "审计零高危项",
+        "label": "敏感 PII 字段合规率"
+      }
+    ],
+    "source_title": "美团技术团队：美团酒旅数据治理实践",
+    "stack_tags": [
+      "OneData 指标体系",
+      "Data Contract CI",
+      "OpenLineage 列级血缘",
+      "DQC 强弱阻断",
+      "Apache Ranger TBAC",
+      "KMS HMAC 脱敏"
+    ],
+    "sub_tags": [
+      "数据安全、脱敏与合规",
+      "数据血缘、质量与 DQC",
+      "指标体系与 OneData 治理"
+    ],
+    "subtitle": "L2 深度治理标杆：用工程化手段终结跨部门口径打架、静默丢数事故与数据安全合规审计风险",
+    "title": "全集团指标口径统一与数据治理实战：OneData 资产目录、列级血缘、DQC 强阻断与 PII 动态脱敏",
+    "topic": "数据治理与资产安全",
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan"
+  }
+]

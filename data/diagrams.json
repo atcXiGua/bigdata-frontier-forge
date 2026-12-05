@@ -1,0 +1,311 @@
+[
+  {
+    "date": "",
+    "edges": [
+      {
+        "d": "M206 91 L254 91",
+        "id": "e-1",
+        "pill": {
+          "text": "清洗建模",
+          "w": 74,
+          "x": 193,
+          "y": 68
+        }
+      },
+      {
+        "d": "M434 91 L476 91",
+        "id": "e-2",
+        "pill": {
+          "text": "轻度聚合",
+          "w": 74,
+          "x": 418,
+          "y": 68
+        }
+      },
+      {
+        "d": "M561 128 L561 234",
+        "id": "e-3",
+        "pill": {
+          "text": "服务推送",
+          "w": 74,
+          "x": 561,
+          "y": 171
+        }
+      },
+      {
+        "d": "M344 128 L270 224",
+        "id": "e-4",
+        "pill": {
+          "text": "DQC 强阻断",
+          "w": 116,
+          "x": 212,
+          "y": 165
+        }
+      },
+      {
+        "d": "M398 272 L476 272",
+        "id": "e-5",
+        "pill": {
+          "text": "口径对齐",
+          "w": 74,
+          "x": 400,
+          "y": 247
+        }
+      }
+    ],
+    "id": "d-domestic-dw-layers",
+    "level": "L1",
+    "lifecycle": "active",
+    "nodes": [
+      {
+        "badge": "第 1 层 · 贴源层",
+        "example": "美团/阿里规范要求 ODS 仅做格式转换与压缩（Parquet/ORC + ZSTD），不掺杂业务过滤逻辑。",
+        "h": 74,
+        "id": "n-ods",
+        "label": "ODS · 贴源原始层",
+        "redline": "红线：禁止 ADS/BI 跨层直连 ODS 写业务逻辑，防止上游改字段引发大面积故障。",
+        "rx": 18,
+        "sub": "原样留档 · 隔离业务变更",
+        "summary": "通过 CDC/Sqoop/DataX 原样同步业务库与埋点日志，保留原始历史分区供故障重算，严禁报表层直接消费。",
+        "title": "ODS（Operational Data Store）",
+        "w": 170,
+        "x": 36,
+        "y": 54
+      },
+      {
+        "badge": "第 2 层 · 事实与维度",
+        "example": "订单明细表在此统一剔除测试单并挂载 DQC 主键唯一性与总账对账强阻断。",
+        "h": 74,
+        "id": "n-dwd",
+        "label": "DWD / DIM · 明细维表",
+        "redline": "红线：DIM 维表必须强校验主键唯一，杜绝下游 Left Join 发散翻倍。",
+        "rx": 18,
+        "sub": "清洗去重 · 拉链表 · 唯一事实",
+        "summary": "完成脏数据清洗、空值标准化、枚举校验与常用维度退化，按 Kimball 维度建模沉淀唯一可信原子事实与缓慢变化维拉链表。",
+        "title": "DWD（明细事实层）与 DIM（公共维度层）",
+        "w": 180,
+        "x": 254,
+        "y": 54
+      },
+      {
+        "badge": "第 3 层 · 公共宽表",
+        "example": "一个用户交易主题日汇总表即可同时支撑推荐、风控、增长与经营 4 个业务线。",
+        "h": 74,
+        "id": "n-dws",
+        "label": "DWS · 公共汇总层",
+        "redline": "红线：杜绝烟囱式建表，新增汇总表先查指标字典复用已有公共宽表。",
+        "rx": 18,
+        "sub": "按主题域轻度聚合 · 复算降本",
+        "summary": "按用户、门店、商品等分析实体沉淀日/周/月轻度汇总指标，将 80% 高频公共计算收敛到中间层。",
+        "title": "DWS（Data Warehouse Summary）",
+        "w": 170,
+        "x": 476,
+        "y": 54
+      },
+      {
+        "badge": "第 4 层 · 应用交付",
+        "example": "运营早报 ADS 表写入 Doris 异步物化视图，实现千级 QPS 亚秒响应。",
+        "h": 76,
+        "id": "n-ads",
+        "label": "ADS · 应用服务层",
+        "redline": "红线：ADS 只做轻量化展示裁剪，严禁在 ADS 里私自重算核心财务口径。",
+        "rx": 18,
+        "sub": "看板/画像/Doris 输出",
+        "summary": "面向高管看板、BI 自助分析与业务推送做极简字段裁剪，按需同步至 Doris/StarRocks/Redis 提供高并发查询。",
+        "title": "ADS（Application Data Service）",
+        "w": 170,
+        "x": 476,
+        "y": 234
+      },
+      {
+        "badge": "横切底座 · 数据治理",
+        "example": "上游改枚举或主键异常时，DQC 立即阻断下游调度并按血缘图精准定位受影响看板。",
+        "h": 92,
+        "id": "n-gov",
+        "kind": "engine",
+        "label": "OneData 指标 · DQC 卡点 · 字段血缘",
+        "redline": "红线：强阻断只给确定性不变量（主键唯一/跨层对账），波动类规则走 WARN 告警。",
+        "rx": 22,
+        "sub": "口径唯一 · 强弱阻断 · 变更事前通知",
+        "sub2": "贯穿 ODS → DWD → DWS → ADS 全链路",
+        "summary": "通过原子/派生指标字典统一业务口径，在核心产点挂载强阻断 DQC，并依托 SQL AST 解析字段级血缘实现变更事前预警与秒级归因。",
+        "title": "全链路质量与指标治理底座",
+        "w": 330,
+        "x": 68,
+        "y": 224
+      }
+    ],
+    "source_title": "美团技术团队：数据治理一体化实践之体系化建模",
+    "source_url": "https://tech.meituan.com/2022/02/24/Systematic-Modeling-Of-Data-Development-And-Governance-Integration-Practice.html",
+    "stages": [
+      {
+        "active_edges": [],
+        "active_nodes": [
+          "n-ods"
+        ],
+        "case_study": "美团/阿里规范要求 ODS 保持原样并统一转 Parquet + ZSTD，故障可随时回溯重算。",
+        "desc": "业务库与日志原样落盘，严守贴源边界，隔离业务变更冲击。",
+        "engineering_point": "业务库与日志原样落盘，严守贴源边界，隔离业务变更冲击。",
+        "title": "1. ODS 贴源留档"
+      },
+      {
+        "active_edges": [
+          "e-1"
+        ],
+        "active_nodes": [
+          "n-ods",
+          "n-dwd"
+        ],
+        "case_study": "核心订单明细在 DWD 清洗去重并退化城市/类目维表，消灭下游重复 Join。",
+        "desc": "完成清洗去重、枚举规范与拉链表建模，沉淀唯一可信原子事实。",
+        "engineering_point": "完成清洗去重、枚举规范与拉链表建模，沉淀唯一可信原子事实。",
+        "title": "2. DWD/DIM 维度建模"
+      },
+      {
+        "active_edges": [
+          "e-4"
+        ],
+        "active_nodes": [
+          "n-dwd",
+          "n-gov"
+        ],
+        "case_study": "核心财务金额表产出后强制比对 ODS 总账（误差 < 0.1%），拦截上游枚举变更静默丢数。",
+        "desc": "在核心事实层执行主键唯一性与跨层总账对账，防止脏数据向下游扩散。",
+        "engineering_point": "在核心事实层执行主键唯一性与跨层总账对账，防止脏数据向下游扩散。",
+        "title": "3. DQC 质量与血缘卡点"
+      },
+      {
+        "active_edges": [
+          "e-2"
+        ],
+        "active_nodes": [
+          "n-dwd",
+          "n-dws"
+        ],
+        "case_study": "用户交易主题 DWS 宽表同时复用给推荐、风控、增长与经营 4 个业务团队，算力降本 50%+。",
+        "desc": "按核心业务实体沉淀轻度汇总宽表，收敛 80% 重复计算成本。",
+        "engineering_point": "按核心业务实体沉淀轻度汇总宽表，收敛 80% 重复计算成本。",
+        "title": "4. DWS 公共主题汇总"
+      },
+      {
+        "active_edges": [
+          "e-3",
+          "e-5"
+        ],
+        "active_nodes": [
+          "n-dws",
+          "n-ads",
+          "n-gov"
+        ],
+        "case_study": "运营早报直接消费 ADS 与 Doris 物化视图，全公司对同一 GMV 指标只有唯一口径。",
+        "desc": "按统一指标字典输出至 Doris/看板，实现口径唯一与亚秒级服务。",
+        "engineering_point": "按统一指标字典输出至 Doris/看板，实现口径唯一与亚秒级服务。",
+        "title": "5. ADS 与 OneData 交付"
+      }
+    ],
+    "sub_tags": [
+      "维度建模与数仓分层",
+      "数据血缘、质量与 DQC",
+      "指标体系与 OneData 治理"
+    ],
+    "subtitle": "L1 公开图解：点击任意节点查看 ODS → DWD/DIM → DWS → ADS 各层职责、红线与 DQC 质量防线",
+    "title": "国内大厂离线数仓四层分层与 OneData 治理链路",
+    "topic": "离线数仓建模与调优",
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "viewBox": "0 0 680 390",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "",
+    "id": "d-flink-lakehouse-paimon",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "Apache Paimon 官方文档：Basic Concepts（流批一体湖仓架构）",
+    "sub_tags": [
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "实时数仓与维表关联",
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "subtitle": "L3 架构深水图解：展示 CDC 实时入湖、读写分离 Dedicated Compaction、Deletion Vector 与联邦加速闭环",
+    "title": "国内大厂流批一体湖仓架构：Flink + Paimon + Doris/StarRocks",
+    "topic": "湖仓一体架构",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "",
+    "id": "d-bigdata-finops-governance",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "Apache Celeborn 官方文档：Remote Shuffle Service 与存算分离云原生架构",
+    "sub_tags": [
+      "存算分离与云原生调度",
+      "大数据 FinOps 与降本增效",
+      "Spark 离线调优与防倾斜"
+    ],
+    "subtitle": "L2 工程进阶图解：拆解 K8s 弹性算力 + Celeborn Remote Shuffle + 热缓存 + 对象存储冷热分层与账单归因",
+    "title": "存算分离大数据平台架构与 FinOps 降本治理闭环",
+    "topic": "大数据平台架构与成本",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "",
+    "id": "d-flink-realtime-pipeline",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "Apache Flink 官方博客：How to identify the source of backpressure?（反压定位与状态调优）",
+    "sub_tags": [
+      "Flink 状态、Checkpoint 与反压",
+      "实时数仓与维表关联"
+    ],
+    "subtitle": "L2 深度图解：点击任意算子节点查看空闲分区 Watermark、RocksDB 增量快照、Async 维表缓存与 2PC 精准一次要点",
+    "title": "Flink 生产级实时计算全链路：Watermark、状态后端、Async Join 与反压闭环",
+    "topic": "Flink 实时计算与流批一体",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "",
+    "id": "d-olap-query-engine",
+    "level": "L2",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "Apache Doris 官方文档：Materialized View Overview（向量化引擎与异步物化视图加速）",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "subtitle": "L2 深度图解：点击每个执行节点查看 FE 优化器透明改写、分区/分桶裁剪、36B 前缀/倒排索引与 SIMD 向量化加速链路",
+    "title": "Doris / StarRocks 向量化 OLAP 查询加速引擎：CBO、四级裁剪与异步物化视图",
+    "topic": "OLAP 引擎与查询加速",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "date": "",
+    "id": "d-data-governance-security",
+    "level": "L3",
+    "lifecycle": "active",
+    "locked": true,
+    "source_title": "OpenLineage 官方文档：跨引擎字段级数据血缘标准与数据治理实践",
+    "sub_tags": [
+      "数据血缘、质量与 DQC",
+      "指标体系与 OneData 治理",
+      "数据安全、脱敏与合规"
+    ],
+    "subtitle": "L3 架构图解：点击任意治理节点查看原子/派生指标语义层、字段级血缘事前卡点、DQC 强弱阻断与 Ranger 行列脱敏闭环",
+    "title": "企业级数据治理与安全全景：OneData 指标、OpenLineage 血缘、DQC 阻断与动态脱敏",
+    "topic": "数据治理与资产安全",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  }
+]

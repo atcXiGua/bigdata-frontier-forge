@@ -1,0 +1,1285 @@
+{
+  "analytics": {
+    "repo_url": "https://github.com/atcXiGua/bigdata-frontier-forge",
+    "site_url": "https://atcxigua.github.io/bigdata-frontier-forge/",
+    "umami_script_url": "",
+    "umami_website_id": "",
+    "vercount_enabled": true
+  },
+  "articles": [
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 2,
+        "prompts": 2,
+        "questions": 3
+      },
+      "date": "2026-12-05",
+      "id": "art-4c58275a",
+      "level": "L2",
+      "source_title": "How Apache Doris optimizes Apache Fluss reads: from JNI conversion to native Arrow batches",
+      "source_url": "https://doris.apache.org/blog/apache-doris-fluss-native-arrow-reader/",
+      "sub_tags": [
+        "维度建模与数仓分层",
+        "Flink 状态、Checkpoint 与反压",
+        "实时数仓与维表关联",
+        "湖仓一体（Paimon / Iceberg / Hudi）"
+      ],
+      "topics": [
+        "OLAP 引擎与查询加速",
+        "湖仓一体架构"
+      ],
+      "total_assets": 7,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 2,
+        "prompts": 2,
+        "questions": 3
+      },
+      "date": "2026-12-05",
+      "id": "art-62979a67",
+      "level": "L2",
+      "source_title": "StarRocks Monitor & Alert Guide_Part 3: Application Availability",
+      "source_url": "https://www.starrocks.io/blog/starrocks-monitor-alert-guide_part-3-application-availability",
+      "sub_tags": [
+        "实时数仓与维表关联",
+        "OLAP 引擎（Doris / StarRocks / CK）",
+        "集群高可用、多活与灾备",
+        "湖仓一体（Paimon / Iceberg / Hudi）"
+      ],
+      "topics": [
+        "OLAP 引擎与查询加速"
+      ],
+      "total_assets": 7,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 1,
+        "prompts": 0,
+        "questions": 3
+      },
+      "date": "2026-12-05",
+      "id": "art-8d17d8f9",
+      "level": "L2",
+      "source_title": "从代码生成到可信交付：美团 AIDE 数据研发 Agent 实践",
+      "source_url": "https://tech.meituan.com/2026/12/03/Agent-AIDE-in-meituan.html",
+      "sub_tags": [
+        "数据安全、脱敏与合规",
+        "指标体系与 OneData 治理",
+        "数据血缘、质量与 DQC"
+      ],
+      "topics": [
+        "大数据平台架构与成本",
+        "数据治理与资产安全"
+      ],
+      "total_assets": 4,
+      "vendor": "美团技术团队",
+      "vendor_id": "meituan",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 1,
+        "pitfalls": 1,
+        "prompts": 1,
+        "questions": 2
+      },
+      "date": "2026-12-01",
+      "id": "art-8548dd0d",
+      "level": "L2",
+      "source_title": "Apache Celeborn 官方文档：Remote Shuffle Service 与存算分离云原生架构",
+      "source_url": "https://celeborn.apache.org/docs/latest/",
+      "sub_tags": [
+        "存算分离与云原生调度",
+        "Spark 离线调优与防倾斜",
+        "集群高可用、多活与灾备",
+        "实时数仓与维表关联"
+      ],
+      "topics": [
+        "大数据平台架构与成本",
+        "离线数仓建模与调优"
+      ],
+      "total_assets": 5,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 1,
+        "prompts": 1,
+        "questions": 3
+      },
+      "date": "2026-12-01",
+      "id": "art-0d415f57",
+      "level": "L3",
+      "source_title": "美团技术团队：业务数据治理体系化思考与实践",
+      "source_url": "https://tech.meituan.com/2022/05/12/Business-Data-Governance.html",
+      "sub_tags": [
+        "集群高可用、多活与灾备",
+        "数据血缘、质量与 DQC",
+        "实时数仓与维表关联",
+        "数据安全、脱敏与合规"
+      ],
+      "topics": [
+        "大数据平台架构与成本",
+        "数据治理与资产安全"
+      ],
+      "total_assets": 5,
+      "vendor": "美团技术团队",
+      "vendor_id": "meituan",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 1,
+        "prompts": 1,
+        "questions": 2
+      },
+      "date": "2026-12-01",
+      "id": "art-ba4fb007",
+      "level": "L2",
+      "source_title": "美团技术团队：美团点评酒旅数据仓库建设实践（离线数仓分层与建模规范）",
+      "source_url": "https://tech.meituan.com/2017/05/26/hotel-dw-layer-topic.html",
+      "sub_tags": [
+        "维度建模与数仓分层",
+        "Spark 离线调优与防倾斜",
+        "湖仓一体（Paimon / Iceberg / Hudi）",
+        "集群高可用、多活与灾备"
+      ],
+      "topics": [
+        "离线数仓建模与调优"
+      ],
+      "total_assets": 4,
+      "vendor": "美团技术团队",
+      "vendor_id": "meituan",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 1,
+        "prompts": 2,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-d8b3132b",
+      "level": "L3",
+      "source_title": "Apache Paimon 官方文档：Dedicated Compaction（读写分离压缩与 Deletion Vector 调优）",
+      "source_url": "https://paimon.apache.org/docs/master/maintenance/dedicated-compaction/",
+      "sub_tags": [
+        "湖仓一体（Paimon / Iceberg / Hudi）",
+        "Spark 离线调优与防倾斜",
+        "Flink 状态、Checkpoint 与反压",
+        "OLAP 引擎（Doris / StarRocks / CK）"
+      ],
+      "topics": [
+        "湖仓一体架构"
+      ],
+      "total_assets": 4,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 1,
+        "prompts": 1,
+        "questions": 2
+      },
+      "date": "2026-12-01",
+      "id": "art-045d5b0c",
+      "level": "L2",
+      "source_title": "Apache Ranger 官方文档：企业级细粒度权限管控与动态脱敏架构",
+      "source_url": "https://ranger.apache.org/",
+      "sub_tags": [
+        "数据安全、脱敏与合规",
+        "湖仓一体（Paimon / Iceberg / Hudi）",
+        "集群高可用、多活与灾备",
+        "Spark 离线调优与防倾斜"
+      ],
+      "topics": [
+        "数据治理与资产安全"
+      ],
+      "total_assets": 4,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 1,
+        "pitfalls": 0,
+        "prompts": 1,
+        "questions": 2
+      },
+      "date": "2026-12-01",
+      "id": "art-48c2cff1",
+      "level": "L3",
+      "source_title": "OpenLineage 官方文档：跨引擎字段级数据血缘标准与数据治理实践",
+      "source_url": "https://openlineage.io/docs/",
+      "sub_tags": [
+        "数据血缘、质量与 DQC",
+        "Spark 离线调优与防倾斜",
+        "Flink 状态、Checkpoint 与反压",
+        "指标体系与 OneData 治理"
+      ],
+      "topics": [
+        "数据治理与资产安全"
+      ],
+      "total_assets": 4,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 1,
+        "prompts": 1,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-d7e6c71e",
+      "level": "L2",
+      "source_title": "Apache Spark SQL 官方文档：Performance Tuning（AQE 自适应调优与数据倾斜优化）",
+      "source_url": "https://spark.apache.org/docs/latest/sql-performance-tuning.html#optimizing-skew-joins",
+      "sub_tags": [
+        "Spark 离线调优与防倾斜",
+        "实时数仓与维表关联",
+        "维度建模与数仓分层"
+      ],
+      "topics": [
+        "离线数仓建模与调优"
+      ],
+      "total_assets": 3,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 1,
+        "prompts": 1,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-48d5fe2d",
+      "level": "L3",
+      "source_title": "美团技术团队：研发团队资源成本优化实践",
+      "source_url": "https://tech.meituan.com/2019/02/21/rd-team-resource-cost-optimization-practice.html",
+      "sub_tags": [
+        "大数据 FinOps 与降本增效",
+        "Spark 离线调优与防倾斜",
+        "集群高可用、多活与灾备",
+        "Flink 状态、Checkpoint 与反压"
+      ],
+      "topics": [
+        "大数据平台架构与成本"
+      ],
+      "total_assets": 3,
+      "vendor": "美团技术团队",
+      "vendor_id": "meituan",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 2,
+        "prompts": 0,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-5cd60def",
+      "level": "L3",
+      "source_title": "阿里云开发者社区：什么是 OneData？阿里数据中台实施方法论解读",
+      "source_url": "https://developer.aliyun.com/article/970984",
+      "sub_tags": [
+        "指标体系与 OneData 治理",
+        "维度建模与数仓分层",
+        "数据血缘、质量与 DQC",
+        "实时数仓与维表关联"
+      ],
+      "topics": [
+        "数据治理与资产安全"
+      ],
+      "total_assets": 3,
+      "vendor": "阿里云 / MaxCompute & Flink",
+      "vendor_id": "aliyun",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 1,
+        "prompts": 1,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-b8ae0db4",
+      "level": "L2",
+      "source_title": "Apache Spark SQL 官方文档：Performance Tuning（分桶 Join、动态分区与小文件治理）",
+      "source_url": "https://spark.apache.org/docs/latest/sql-performance-tuning.html",
+      "sub_tags": [
+        "Spark 离线调优与防倾斜",
+        "OLAP 引擎（Doris / StarRocks / CK）",
+        "湖仓一体（Paimon / Iceberg / Hudi）"
+      ],
+      "topics": [
+        "离线数仓建模与调优"
+      ],
+      "total_assets": 3,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 1,
+        "prompts": 1,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-2b0fdf64",
+      "level": "L2",
+      "source_title": "Apache Flink CDC 官方文档：MySQL CDC Connector（无锁并发增量快照与 Source 复用）",
+      "source_url": "https://nightlies.apache.org/flink/flink-cdc-docs-stable/docs/connectors/flink-sources/mysql-cdc/",
+      "sub_tags": [
+        "实时数仓与维表关联",
+        "Flink 状态、Checkpoint 与反压",
+        "湖仓一体（Paimon / Iceberg / Hudi）"
+      ],
+      "topics": [
+        "Flink 实时计算与流批一体"
+      ],
+      "total_assets": 3,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 1,
+        "prompts": 1,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-98d4cdc1",
+      "level": "L3",
+      "source_title": "Apache Paimon 官方文档：Merge Engine — Partial Update（多流拼宽与 Sequence Group）",
+      "source_url": "https://paimon.apache.org/docs/master/primary-key-table/merge-engine/partial-update/",
+      "sub_tags": [
+        "Flink 状态、Checkpoint 与反压",
+        "实时数仓与维表关联",
+        "湖仓一体（Paimon / Iceberg / Hudi）"
+      ],
+      "topics": [
+        "湖仓一体架构"
+      ],
+      "total_assets": 3,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 0,
+        "prompts": 0,
+        "questions": 2
+      },
+      "date": "2026-12-01",
+      "id": "art-04dfcc99",
+      "level": "L1",
+      "source_title": "Apache Doris 官方文档：Introduction to Apache Doris（实时数仓 OLAP 选型与核心架构）",
+      "source_url": "https://doris.apache.org/docs/3.x/gettingStarted/what-is-apache-doris/",
+      "sub_tags": [
+        "OLAP 引擎（Doris / StarRocks / CK）",
+        "实时数仓与维表关联",
+        "Spark 离线调优与防倾斜"
+      ],
+      "topics": [
+        "OLAP 引擎与查询加速"
+      ],
+      "total_assets": 2,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 0,
+        "prompts": 1,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-2d059479",
+      "level": "L2",
+      "source_title": "Apache Flink SQL 官方文档：Joins（Lookup Join 与 Async I/O 缓存调优）",
+      "source_url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/sql/reference/queries/joins/#lookup-join",
+      "sub_tags": [
+        "实时数仓与维表关联",
+        "Flink 状态、Checkpoint 与反压"
+      ],
+      "topics": [
+        "Flink 实时计算与流批一体"
+      ],
+      "total_assets": 2,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 0,
+        "prompts": 1,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-6b3caa90",
+      "level": "L3",
+      "source_title": "Apache Doris 官方文档：BITMAP（RoaringBitmap 精准去重与人群圈选）",
+      "source_url": "https://doris.apache.org/docs/3.x/sql-manual/basic-element/sql-data-types/aggregate/BITMAP/",
+      "sub_tags": [
+        "OLAP 引擎（Doris / StarRocks / CK）",
+        "Spark 离线调优与防倾斜",
+        "实时数仓与维表关联"
+      ],
+      "topics": [
+        "OLAP 引擎与查询加速"
+      ],
+      "total_assets": 2,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 1,
+        "pitfalls": 0,
+        "prompts": 0,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-591c619b",
+      "level": "L1",
+      "source_title": "美团技术团队：数据治理一体化实践之体系化建模",
+      "source_url": "https://tech.meituan.com/2022/02/24/Systematic-Modeling-Of-Data-Development-And-Governance-Integration-Practice.html",
+      "sub_tags": [
+        "维度建模与数仓分层",
+        "指标体系与 OneData 治理",
+        "数据血缘、质量与 DQC"
+      ],
+      "topics": [
+        "离线数仓建模与调优"
+      ],
+      "total_assets": 2,
+      "vendor": "美团技术团队",
+      "vendor_id": "meituan",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 0,
+        "prompts": 1,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-454652db",
+      "level": "L3",
+      "source_title": "Apache Iceberg 官方文档：Branching, Tagging 与 Write-Audit-Publish 规范",
+      "source_url": "https://iceberg.apache.org/docs/latest/branching/",
+      "sub_tags": [
+        "湖仓一体（Paimon / Iceberg / Hudi）",
+        "Spark 离线调优与防倾斜",
+        "数据血缘、质量与 DQC",
+        "集群高可用、多活与灾备"
+      ],
+      "topics": [
+        "湖仓一体架构"
+      ],
+      "total_assets": 2,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 0,
+        "prompts": 1,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-1dff3e23",
+      "level": "L3",
+      "source_title": "Apache Doris 官方文档：Lakehouse Overview（湖仓联邦查询与本地热缓存加速）",
+      "source_url": "https://doris.apache.org/docs/3.x/lakehouse/lakehouse-overview/",
+      "sub_tags": [
+        "湖仓一体（Paimon / Iceberg / Hudi）",
+        "OLAP 引擎（Doris / StarRocks / CK）",
+        "存算分离与云原生调度"
+      ],
+      "topics": [
+        "OLAP 引擎与查询加速"
+      ],
+      "total_assets": 2,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 0,
+        "prompts": 1,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-80e6fd13",
+      "level": "L3",
+      "source_title": "Apache Kyuubi 官方文档：Kyuubi Architecture（多租户 Serverless SQL 网关）",
+      "source_url": "https://kyuubi.readthedocs.io/en/master/overview/architecture.html",
+      "sub_tags": [
+        "Spark 离线调优与防倾斜",
+        "Flink 状态、Checkpoint 与反压",
+        "集群高可用、多活与灾备"
+      ],
+      "topics": [
+        "大数据平台架构与成本"
+      ],
+      "total_assets": 2,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 0,
+        "prompts": 0,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-2d4d784c",
+      "level": "L1",
+      "source_title": "Apache Flink 官方文档：Fault Tolerance（分布式快照与端到端精准一次语义）",
+      "source_url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/learn-flink/fault_tolerance/",
+      "sub_tags": [
+        "Flink 状态、Checkpoint 与反压"
+      ],
+      "topics": [
+        "Flink 实时计算与流批一体"
+      ],
+      "total_assets": 1,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 0,
+        "prompts": 0,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-a1e92534",
+      "level": "L1",
+      "source_title": "Apache Paimon & Apache Iceberg 官方架构概念文档",
+      "source_url": "https://iceberg.apache.org/docs/latest/",
+      "sub_tags": [
+        "湖仓一体（Paimon / Iceberg / Hudi）",
+        "Spark 离线调优与防倾斜",
+        "Flink 状态、Checkpoint 与反压"
+      ],
+      "topics": [
+        "湖仓一体架构"
+      ],
+      "total_assets": 1,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 0,
+        "prompts": 0,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-87287cf0",
+      "level": "L2",
+      "source_title": "Apache Iceberg 官方文档：Schema Evolution 与快照回滚机制",
+      "source_url": "https://iceberg.apache.org/docs/latest/evolution/",
+      "sub_tags": [
+        "湖仓一体（Paimon / Iceberg / Hudi）",
+        "Spark 离线调优与防倾斜",
+        "大数据 FinOps 与降本增效"
+      ],
+      "topics": [
+        "湖仓一体架构"
+      ],
+      "total_assets": 1,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 0,
+        "prompts": 0,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-02137ffd",
+      "level": "L1",
+      "source_title": "Apache Spark & Flink on Kubernetes 官方云原生部署指南",
+      "source_url": "https://spark.apache.org/docs/latest/running-on-kubernetes.html",
+      "sub_tags": [
+        "存算分离与云原生调度",
+        "Spark 离线调优与防倾斜",
+        "Flink 状态、Checkpoint 与反压"
+      ],
+      "topics": [
+        "大数据平台架构与成本"
+      ],
+      "total_assets": 1,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 0,
+        "prompts": 0,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-06813340",
+      "level": "L3",
+      "source_title": "Apache Spark 官方内存管理架构与容器 OOM 诊断指南",
+      "source_url": "https://spark.apache.org/docs/latest/configuration.html#memory-management",
+      "sub_tags": [
+        "Spark 离线调优与防倾斜",
+        "大数据 FinOps 与降本增效",
+        "Flink 状态、Checkpoint 与反压"
+      ],
+      "topics": [
+        "离线数仓建模与调优"
+      ],
+      "total_assets": 1,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 0,
+        "prompts": 0,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-228de2f0",
+      "level": "L2",
+      "source_title": "Apache Flink 官方文档：Generating Watermarks（Watermark Alignment 与分片限速对齐）",
+      "source_url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/event-time/generating_watermarks/#watermark-alignment",
+      "sub_tags": [
+        "Flink 状态、Checkpoint 与反压",
+        "实时数仓与维表关联",
+        "Spark 离线调优与防倾斜"
+      ],
+      "topics": [
+        "Flink 实时计算与流批一体"
+      ],
+      "total_assets": 1,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 0,
+        "prompts": 0,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-a310545b",
+      "level": "L3",
+      "source_title": "Apache Flink 官方文档：State Schema Evolution（状态模式演进与平滑升级）",
+      "source_url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/fault-tolerance/serialization/schema_evolution/",
+      "sub_tags": [
+        "Flink 状态、Checkpoint 与反压"
+      ],
+      "topics": [
+        "Flink 实时计算与流批一体"
+      ],
+      "total_assets": 1,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 0,
+        "prompts": 0,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-a961dd3b",
+      "level": "L3",
+      "source_title": "Apache Paimon 官方文档：Spark Procedures（Sort Compact 与 Z-Order / Hilbert 聚类）",
+      "source_url": "https://paimon.apache.org/docs/master/spark/procedures/",
+      "sub_tags": [
+        "Spark 离线调优与防倾斜",
+        "湖仓一体（Paimon / Iceberg / Hudi）",
+        "集群高可用、多活与灾备"
+      ],
+      "topics": [
+        "湖仓一体架构"
+      ],
+      "total_assets": 1,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 0,
+        "prompts": 0,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-d641fb73",
+      "level": "L1",
+      "source_title": "Apache Doris 官方文档：Inverted Index（倒排索引与多维检索加速）",
+      "source_url": "https://doris.apache.org/docs/dev/key-features/inverted-index/",
+      "sub_tags": [
+        "OLAP 引擎（Doris / StarRocks / CK）",
+        "Spark 离线调优与防倾斜"
+      ],
+      "topics": [
+        "OLAP 引擎与查询加速"
+      ],
+      "total_assets": 1,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 0,
+        "prompts": 0,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-720483aa",
+      "level": "L2",
+      "source_title": "ClickHouse 官方文档：ReplacingMergeTree Table Engine（去重语义与合并机制）",
+      "source_url": "https://clickhouse.com/docs/reference/engines/table-engines/mergetree-family/replacingmergetree",
+      "sub_tags": [
+        "OLAP 引擎（Doris / StarRocks / CK）"
+      ],
+      "topics": [
+        "OLAP 引擎与查询加速"
+      ],
+      "total_assets": 1,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 0,
+        "prompts": 0,
+        "questions": 1
+      },
+      "date": "2026-12-01",
+      "id": "art-3bc3b60e",
+      "level": "L2",
+      "source_title": "美团技术团队：HDFS Federation在美团点评的应用与改进",
+      "source_url": "https://tech.meituan.com/2017/04/14/hdfs-federation.html",
+      "sub_tags": [
+        "集群高可用、多活与灾备",
+        "Spark 离线调优与防倾斜"
+      ],
+      "topics": [
+        "大数据平台架构与成本"
+      ],
+      "total_assets": 1,
+      "vendor": "美团技术团队",
+      "vendor_id": "meituan",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 0,
+        "prompts": 1,
+        "questions": 0
+      },
+      "date": "2026-12-01",
+      "id": "art-bab4d0f9",
+      "level": "L2",
+      "source_title": "Apache Doris 官方文档：Workload Group（多租户资源隔离与倒排索引实践）",
+      "source_url": "https://doris.apache.org/docs/3.x/admin-manual/workload-management/workload-group/",
+      "sub_tags": [
+        "OLAP 引擎（Doris / StarRocks / CK）",
+        "实时数仓与维表关联",
+        "集群高可用、多活与灾备"
+      ],
+      "topics": [
+        "OLAP 引擎与查询加速"
+      ],
+      "total_assets": 1,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 1,
+        "prompts": 0,
+        "questions": 0
+      },
+      "date": "2026-12-01",
+      "id": "art-c8edeb81",
+      "level": "L3",
+      "source_title": "Apache Flink 官方文档：Savepoints（生产作业升级与算子 UID 规范）",
+      "source_url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/ops/state/savepoints/",
+      "sub_tags": [
+        "Flink 状态、Checkpoint 与反压",
+        "实时数仓与维表关联"
+      ],
+      "topics": [
+        "Flink 实时计算与流批一体"
+      ],
+      "total_assets": 1,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 1,
+        "prompts": 0,
+        "questions": 0
+      },
+      "date": "2026-12-01",
+      "id": "art-363d0373",
+      "level": "L2",
+      "source_title": "Apache Iceberg 官方维护文档：Snapshot 过期与长查询隔离",
+      "source_url": "https://iceberg.apache.org/docs/latest/maintenance/",
+      "sub_tags": [
+        "湖仓一体（Paimon / Iceberg / Hudi）",
+        "Spark 离线调优与防倾斜",
+        "Flink 状态、Checkpoint 与反压"
+      ],
+      "topics": [
+        "湖仓一体架构"
+      ],
+      "total_assets": 1,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 1,
+        "prompts": 0,
+        "questions": 0
+      },
+      "date": "2026-12-01",
+      "id": "art-19203211",
+      "level": "L2",
+      "source_title": "StarRocks 官方文档：Indexes（36 字节稀疏前缀索引与排序键设计）",
+      "source_url": "https://docs.starrocks.io/docs/table_design/indexes/",
+      "sub_tags": [
+        "OLAP 引擎（Doris / StarRocks / CK）",
+        "Spark 离线调优与防倾斜"
+      ],
+      "topics": [
+        "OLAP 引擎与查询加速"
+      ],
+      "total_assets": 1,
+      "vendor": "字节跳动 / 火山引擎",
+      "vendor_id": "bytedance",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 1,
+        "prompts": 0,
+        "questions": 0
+      },
+      "date": "2026-12-01",
+      "id": "art-2d463ae9",
+      "level": "L3",
+      "source_title": "Apache Flink 官方文档：Kafka Connector（Exactly-Once 两阶段提交与事务超时）",
+      "source_url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/connectors/datastream/kafka/",
+      "sub_tags": [
+        "Flink 状态、Checkpoint 与反压",
+        "实时数仓与维表关联",
+        "湖仓一体（Paimon / Iceberg / Hudi）"
+      ],
+      "topics": [
+        "Flink 实时计算与流批一体"
+      ],
+      "total_assets": 1,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 1,
+        "prompts": 0,
+        "questions": 0
+      },
+      "date": "2026-12-01",
+      "id": "art-7f2ebe98",
+      "level": "L3",
+      "source_title": "ClickHouse 官方文档：ALTER Statements & Mutations（异步整分片重写机制）",
+      "source_url": "https://clickhouse.com/docs/reference/statements/alter",
+      "sub_tags": [
+        "OLAP 引擎（Doris / StarRocks / CK）",
+        "Flink 状态、Checkpoint 与反压"
+      ],
+      "topics": [
+        "OLAP 引擎与查询加速"
+      ],
+      "total_assets": 1,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 1,
+        "prompts": 0,
+        "questions": 0
+      },
+      "date": "2026-12-01",
+      "id": "art-69d36a49",
+      "level": "L3",
+      "source_title": "Apache Doris 官方文档：Compute-Storage Decoupled Overview（存算分离与对象存储成本治理）",
+      "source_url": "https://doris.apache.org/docs/3.x/compute-storage-decoupled/overview/",
+      "sub_tags": [
+        "存算分离与云原生调度",
+        "大数据 FinOps 与降本增效",
+        "Spark 离线调优与防倾斜"
+      ],
+      "topics": [
+        "大数据平台架构与成本"
+      ],
+      "total_assets": 1,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 1,
+        "pitfalls": 1,
+        "prompts": 2,
+        "questions": 1
+      },
+      "date": "2026-11-30",
+      "id": "art-1da6c774",
+      "level": "L3",
+      "source_title": "Apache Flink 官方博客：How to identify the source of backpressure?（反压定位与状态调优）",
+      "source_url": "https://flink.apache.org/2021/07/07/how-to-identify-the-source-of-backpressure/",
+      "sub_tags": [
+        "Flink 状态、Checkpoint 与反压",
+        "实时数仓与维表关联",
+        "湖仓一体（Paimon / Iceberg / Hudi）"
+      ],
+      "topics": [
+        "Flink 实时计算与流批一体"
+      ],
+      "total_assets": 5,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 1,
+        "pitfalls": 0,
+        "prompts": 0,
+        "questions": 1
+      },
+      "date": "2026-11-25",
+      "id": "art-ac8c81fb",
+      "level": "L3",
+      "source_title": "Apache Paimon 官方文档：Basic Concepts（流批一体湖仓架构）",
+      "source_url": "https://paimon.apache.org/docs/master/concepts/basic-concepts/",
+      "sub_tags": [
+        "湖仓一体（Paimon / Iceberg / Hudi）",
+        "实时数仓与维表关联",
+        "Spark 离线调优与防倾斜",
+        "OLAP 引擎（Doris / StarRocks / CK）"
+      ],
+      "topics": [
+        "湖仓一体架构"
+      ],
+      "total_assets": 2,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 1,
+        "pitfalls": 0,
+        "prompts": 0,
+        "questions": 0
+      },
+      "date": "",
+      "id": "art-aa2a4bef",
+      "level": "L2",
+      "source_title": "Apache Doris 官方文档：Materialized View Overview（向量化引擎与异步物化视图加速）",
+      "source_url": "https://doris.apache.org/docs/3.x/query-acceleration/materialized-view/overview/",
+      "sub_tags": [
+        "OLAP 引擎（Doris / StarRocks / CK）"
+      ],
+      "topics": [
+        "OLAP 引擎与查询加速"
+      ],
+      "total_assets": 1,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W49"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 1,
+        "prompts": 1,
+        "questions": 1
+      },
+      "date": "2026-11-29",
+      "id": "art-edfd649f",
+      "level": "L2",
+      "source_title": "美团技术团队：美团酒旅数据治理实践",
+      "source_url": "https://tech.meituan.com/2021/04/15/Data-Governance-in-meituan-jiulv.html",
+      "sub_tags": [
+        "数据血缘、质量与 DQC",
+        "维度建模与数仓分层",
+        "Spark 离线调优与防倾斜"
+      ],
+      "topics": [
+        "数据治理与资产安全"
+      ],
+      "total_assets": 3,
+      "vendor": "美团技术团队",
+      "vendor_id": "meituan",
+      "week_key": "2026-W48"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 0,
+        "prompts": 0,
+        "questions": 1
+      },
+      "date": "2026-11-28",
+      "id": "art-b4adae82",
+      "level": "L2",
+      "source_title": "StarRocks 官方文档：Asynchronous Materialized Views（分桶、索引与异步物化视图加速）",
+      "source_url": "https://docs.starrocks.io/docs/using_starrocks/async_mv/Materialized_view/",
+      "sub_tags": [
+        "OLAP 引擎（Doris / StarRocks / CK）"
+      ],
+      "topics": [
+        "OLAP 引擎与查询加速"
+      ],
+      "total_assets": 1,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W48"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 0,
+        "prompts": 1,
+        "questions": 0
+      },
+      "date": "2026-11-26",
+      "id": "art-e19881e4",
+      "level": "L2",
+      "source_title": "Apache Doris 官方文档：Unique Key Table（Merge-on-Write 主键更新模型）",
+      "source_url": "https://doris.apache.org/docs/3.x/table-design/data-model/unique/",
+      "sub_tags": [
+        "OLAP 引擎（Doris / StarRocks / CK）",
+        "Flink 状态、Checkpoint 与反压"
+      ],
+      "topics": [
+        "OLAP 引擎与查询加速"
+      ],
+      "total_assets": 1,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W48"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 1,
+        "prompts": 0,
+        "questions": 0
+      },
+      "date": "2026-11-26",
+      "id": "art-a2228951",
+      "level": "L3",
+      "source_title": "Apache Doris 官方文档：Data Operation Error（Too Many Versions -235 排查指南）",
+      "source_url": "https://doris.apache.org/docs/3.x/faq/data-faq/",
+      "sub_tags": [
+        "OLAP 引擎（Doris / StarRocks / CK）",
+        "Flink 状态、Checkpoint 与反压",
+        "实时数仓与维表关联"
+      ],
+      "topics": [
+        "OLAP 引擎与查询加速"
+      ],
+      "total_assets": 1,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W48"
+    },
+    {
+      "counts": {
+        "diagrams": 0,
+        "pitfalls": 1,
+        "prompts": 0,
+        "questions": 1
+      },
+      "date": "2026-11-25",
+      "id": "art-c074bbe0",
+      "level": "L3",
+      "source_title": "Apache Flink 官方文档：Timely Stream Processing（Event Time 与 Watermark）",
+      "source_url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/time/",
+      "sub_tags": [
+        "Flink 状态、Checkpoint 与反压",
+        "实时数仓与维表关联",
+        "数据血缘、质量与 DQC"
+      ],
+      "topics": [
+        "Flink 实时计算与流批一体"
+      ],
+      "total_assets": 2,
+      "vendor": "Apache 开源与中文社区",
+      "vendor_id": "apache_cn",
+      "week_key": "2026-W48"
+    }
+  ],
+  "generated_at": "2026-12-05T08:57:21+00:00",
+  "levels": [
+    {
+      "id": "L0",
+      "label": "零基础通识 L0"
+    },
+    {
+      "id": "L1",
+      "label": "入门基础 L1"
+    },
+    {
+      "id": "L2",
+      "label": "工程进阶 L2"
+    },
+    {
+      "id": "L3",
+      "label": "架构深水 L3"
+    }
+  ],
+  "sub_tags": [
+    "维度建模与数仓分层",
+    "Spark 离线调优与防倾斜",
+    "Flink 状态、Checkpoint 与反压",
+    "实时数仓与维表关联",
+    "湖仓一体（Paimon / Iceberg / Hudi）",
+    "OLAP 引擎（Doris / StarRocks / CK）",
+    "存算分离与云原生调度",
+    "集群高可用、多活与灾备",
+    "大数据 FinOps 与降本增效",
+    "数据血缘、质量与 DQC",
+    "指标体系与 OneData 治理",
+    "数据安全、脱敏与合规"
+  ],
+  "topics": [
+    "离线数仓建模与调优",
+    "Flink 实时计算与流批一体",
+    "湖仓一体架构",
+    "OLAP 引擎与查询加速",
+    "大数据平台架构与成本",
+    "数据治理与资产安全"
+  ],
+  "vendors": [
+    {
+      "id": "primer",
+      "label": "大数据实战学院"
+    },
+    {
+      "id": "meituan",
+      "label": "美团技术团队"
+    },
+    {
+      "id": "aliyun",
+      "label": "阿里云 / MaxCompute & Flink"
+    },
+    {
+      "id": "bytedance",
+      "label": "字节跳动 / 火山引擎"
+    },
+    {
+      "id": "tencent",
+      "label": "腾讯大数据"
+    },
+    {
+      "id": "domestic_tier1",
+      "label": "国内一线实战（携程/滴滴/快手/B站）"
+    },
+    {
+      "id": "apache_cn",
+      "label": "Apache 开源与中文社区"
+    },
+    {
+      "id": "community",
+      "label": "国内架构师 & 社区"
+    }
+  ]
+}
