@@ -1,0 +1,1161 @@
+[
+  {
+    "ai_tutor_prompt": "你是国内一线大厂大数据架构启蒙导师。我刚学完第 1 课（OLTP vs OLAP、行存与列存）。请先用外卖订单场景出 1 道生活化问题考考我，等我回答后再点评并引出下一问。",
+    "analogy": {
+      "body": "MySQL 像银行柜台，每来一位客户快速读写他那一行的余额（行式存储）；一旦财务总监想算全行 1 亿客户过去一年的平均存款，直接去柜台翻账本会把整个网点堵死。大数据平台就是把每天交易同步到专门按列归档的总部档案室（列式存储 Parquet/ORC），只抽「金额」这一列并行求和，几秒出结果且零打扰线上业务。",
+      "title": "类比：银行柜台账本 vs 总部年度统计档案室"
+    },
+    "core_concepts": [
+      {
+        "example": "下单扣库存走 MySQL，老板看全国各省月营收看板走 Doris/数仓。",
+        "plain": "OLTP 面向高并发点查与事务修改（MySQL/TiDB）；OLAP 面向海量扫描与多维汇总（Spark/Doris/StarRocks）。",
+        "term": "OLTP vs OLAP"
+      },
+      {
+        "example": "200 列的订单宽表查 SUM(amount)，列存可跳过其余 199 列减少 95%+ 磁盘 IO。",
+        "plain": "行存把一条记录所有字段放一起，写一行极快；列存把同一列数据连续压缩存放，分析查 3 列只需读 3 列，压缩比高 5~10 倍。",
+        "term": "行存 vs 列存"
+      }
+    ],
+    "emoji": "layers",
+    "id": "lesson-01-oltp-vs-olap",
+    "lesson_type": "concept",
+    "level": "L0",
+    "one_liner": "业务库（OLTP）追求毫秒级单行增删改，数仓与 OLAP 追求秒级扫描亿行做聚合分析，二者底层存储结构天生相反。",
+    "order": 1,
+    "practice_keywords": [
+      "列存",
+      "parquet",
+      "olap",
+      "oltp",
+      "数仓"
+    ],
+    "practice_levels": [
+      "L0"
+    ],
+    "prerequisites": [
+      "按顺序跟学即可"
+    ],
+    "quick_check": {
+      "answer_index": 1,
+      "explanation": "列存按列连续存放，分析聚合查询可跳过无关列大幅减少磁盘 IO，同时高压缩比进一步加速扫描。",
+      "options": [
+        "因为列式存储把所有列拼成 JSON 存进内存",
+        "因为列式存储只需扫描 pay_amount 与日期两列并跳过其余 198 列，且同列数据类型一致压缩比极高",
+        "因为列式存储支持每秒十万次单行事务修改"
+      ],
+      "question": "某业务方要求对 200 列的订单大表按月统计成交总额（SUM(pay_amount)），为什么列式存储（Parquet/ORC）比行式存储快一个数量级？"
+    },
+    "reading_minutes": 8,
+    "source_url": "primer://lesson-01-oltp-vs-olap",
+    "stage": "S0",
+    "stage_title": "零基础大数据与数仓通识",
+    "subtitle": "5 分钟吃透行存与列存、离线数仓与实时计算的分工边界",
+    "takeaways": [
+      "绝对不要在核心线上 MySQL 主库直接跑复杂 GROUP BY 大报表。",
+      "列式存储（Parquet/ORC）+ ZSTD 压缩是现代大数据平台降本提速的基石。"
+    ],
+    "title": "第 1 课：为什么 MySQL 扛不住数据分析？（OLTP vs OLAP 全景）",
+    "topic": "离线数仓建模与调优"
+  },
+  {
+    "ai_tutor_prompt": "你是国内大厂数仓负责人。我刚读完第 2 课（ODS/DWD/DWS/ADS 与 OneData）。请给我一个「运营和财务对 GMV 数字打架」的小案例，每次提 1 个问题考我怎么用分层和 OneData 化解。",
+    "analogy": {
+      "body": "ODS 是刚拉回来的带泥原菜（贴源留档）；DWD 是洗净切好的净菜（去重清洗明细）；DWS 是熬好的公共高汤与半成品（按用户/门店汇总的公共宽表）；ADS 则是端给不同桌客人的成品菜（各部门看板）。有了中央厨房，不需要每做一道菜都重新杀鱼洗菜，口味（指标口径）也全店统一。",
+      "title": "类比：中央厨房的食材预处理流水线"
+    },
+    "core_concepts": [
+      {
+        "example": "上游业务改字段只在 ODS→DWD 消化一次，下游百张报表稳如泰山。",
+        "plain": "贴源留档、明细清洗与维度、公共主题汇总、应用交付四级分层。",
+        "term": "ODS → DWD/DIM → DWS → ADS"
+      },
+      {
+        "example": "「近 7 天」+「剔除刷单实物」+「支付金额」彻底终结部门口径打架。",
+        "plain": "阿里 OneData 拆解口径的标准公式，三者拼出全公司唯一命名的派生指标。",
+        "term": "原子指标 + 修饰限定 + 时间周期"
+      }
+    ],
+    "emoji": "compass",
+    "id": "lesson-02-dw-layers-onedata",
+    "lesson_type": "concept",
+    "level": "L0",
+    "one_liner": "数仓分层把原始业务表像净水厂一样逐级过滤与沉淀公共汇总，OneData 则确保全公司对同一指标只有唯一口径。",
+    "order": 2,
+    "practice_keywords": [
+      "onedata",
+      "分层",
+      "ods",
+      "dwd",
+      "dws",
+      "口径"
+    ],
+    "practice_levels": [
+      "L0"
+    ],
+    "prerequisites": [
+      "按顺序跟学即可"
+    ],
+    "quick_check": {
+      "answer_index": 1,
+      "explanation": "ODS 保持贴源原样，DWD 统一完成清洗、码值规范与变更吸收，从而保护下游 DWS/ADS 稳定。",
+      "options": [
+        "让每个分析师在各自的 ADS 看板 SQL 里分别修改",
+        "在 ODS 贴源层到 DWD 明细层的清洗转换中统一消化，严禁 ADS 跨层直连 ODS",
+        "关闭 ODS 层直接从业务库同步到 ADS"
+      ],
+      "question": "为了避免业务库 MySQL 上游改字段直接导致下游 100 张报表集体报错，规范的数仓应该在哪一层隔离并消化这类变更？"
+    },
+    "reading_minutes": 8,
+    "source_url": "primer://lesson-02-dw-layers-onedata",
+    "stage": "S0",
+    "stage_title": "零基础大数据与数仓通识",
+    "subtitle": "听懂美团/阿里数仓日常黑话：ODS / DWD / DWS / ADS 与原子/派生指标",
+    "takeaways": [
+      "分层不是形式主义，而是隔离业务变更、复用 80% 公共算力与对齐口径的工程边界。",
+      "任何核心指标都必须绑定唯一业务 Owner 与唯一 DWS 公共物理表。"
+    ],
+    "title": "第 2 课：国内大厂数仓四层架构与 OneData 指标口径全景",
+    "topic": "数据治理与资产安全"
+  },
+  {
+    "ai_tutor_prompt": "你是湖仓一体架构导师。我刚学完第 3 课。请给我 2 个国内常见业务场景（如双十一实时风控 vs 经营次日早报），让我判断分别该选离线、实时还是湖仓一体并点评我的理由。",
+    "analogy": {
+      "body": "传统做法是每天打烊后用离线 Spark 算一次精确总账，白天再用 Kafka+Flink 单独算一套实时流水屏（Lambda 架构），两套代码经常对不上账。湖仓一体（如 Apache Paimon）像一本支持实时追加修订且自带历史快照的统一总账本，实时流写进去，离线和 BI 直接查同一份数据，口径天然一致。",
+      "title": "类比：每天盘点的总账 vs 收银机实时跳动的流水屏"
+    },
+    "core_concepts": [
+      {
+        "example": "大促实时 GMV 与次日离线对账差 3%，排查两套 SQL 耗时数天。",
+        "plain": "离线 Hive 与实时 Flink 维护两套代码与存储，研发成本翻倍且口径难对齐。",
+        "term": "Lambda 架构痛点"
+      },
+      {
+        "example": "Flink CDC 实时写入 Paimon，Doris 联邦直接分钟级查最新明细。",
+        "plain": "在低成本对象存储上赋予 ACID 事务、Upsert 更新、快照回溯与流批复用能力。",
+        "term": "湖仓一体（Paimon/Iceberg）"
+      }
+    ],
+    "emoji": "database",
+    "id": "lesson-03-batch-stream-lakehouse",
+    "lesson_type": "concept",
+    "level": "L0",
+    "one_liner": "离线批处理追求吞吐与低成本（T+1），实时流计算追求秒级低延迟，湖仓一体则用同一份表格式把二者合并降本、对齐口径。",
+    "order": 3,
+    "practice_keywords": [
+      "湖仓",
+      "流批一体",
+      "paimon",
+      "iceberg",
+      "flink"
+    ],
+    "practice_levels": [
+      "L0"
+    ],
+    "prerequisites": [
+      "按顺序跟学即可"
+    ],
+    "quick_check": {
+      "answer_index": 1,
+      "explanation": "湖仓一体通过统一表格式实现流批同源、一份数据复用，显著降低存储运维成本并终结口径不一致。",
+      "options": [
+        "可以彻底删除全部 Kafka 并实现 1 毫秒级风控",
+        "在同一份对象存储上支持实时 Upsert 与批查询，消除双套 SQL 研发冗余与实时离线口径割裂",
+        "不再需要做任何数据建模与治理"
+      ],
+      "question": "国内大厂从传统 Lambda 架构（Hive 离线 + Kafka/Flink 实时）转向 Apache Paimon 湖仓一体的最核心收益是什么？"
+    },
+    "reading_minutes": 8,
+    "source_url": "primer://lesson-03-batch-stream-lakehouse",
+    "stage": "S0",
+    "stage_title": "零基础大数据与数仓通识",
+    "subtitle": "从 Hadoop/Hive 离线到 Flink 实时，再到 Paimon/Doris 流批一体",
+    "takeaways": [
+      "不是所有需求都要上 Flink 实时，按业务 SLA 选型（T+1 离线 / 分钟级湖仓 / 秒级实时）。",
+      "湖仓一体大幅简化中间层，但毫秒级风控告警依然离不开 Kafka 削峰。"
+    ],
+    "title": "第 3 课：一张图看懂批计算、流计算与湖仓一体演进史",
+    "topic": "湖仓一体架构"
+  },
+  {
+    "ai_tutor_prompt": "你是国内一线大厂资深离线数仓工程师。我刚学完第 4 课（分布式存储与 Shuffle）。请给我一个「1000 个 Task 跑了 999 个，最后 1 个卡在 99% 半小时」的真实场景，一步步引导我定位原因并给出解法。",
+    "analogy": {
+      "body": "如果 100 个快递员各自数自己手里包裹总数（Map 端过滤/局部计数），互不打扰飞快完成；可一旦总部要求「把全国同一个收件人的包裹全都凑到同一个快递员手里」（GROUP BY / JOIN 触发的 Shuffle），所有站点就得把包裹重新打包、走高速跨省运输再拆包，最惨的是某个大主播一人占了 30% 的包裹（数据倾斜），那个倒霉快递员直接累瘫。",
+      "title": "类比：全国快递分拨中心的跨省二次分拣"
+    },
+    "core_concepts": [
+      {
+        "example": "同样 100GB 数据，拆成 500 个 200MB Parquet 文件 10 秒扫完，拆成 10 万个 1MB 小文件光列目录就要 5 分钟。",
+        "plain": "把 TB 级表拆成 128MB~256MB 的大文件块并发读写，最怕成千上万个几 KB 的碎小文件拖垮元数据服务（NameNode / LIST 请求）。",
+        "term": "HDFS / 对象存储（OSS/S3）分块存储"
+      },
+      {
+        "example": "用 Map 端预聚合、小表 Broadcast 广播 Join 或过滤/打散 NULL Key，是消灭 Shuffle 慢任务的三板斧。",
+        "plain": "Shuffle 是按 Key 重新分区并跨节点网络拉取的过程；当少数热点 Key（如 NULL 或大商户）集中在单个 Task 时，999 个 Task 秒完唯独 1 个卡死 1 小时。",
+        "term": "Shuffle 与数据倾斜（Data Skew）"
+      }
+    ],
+    "emoji": "cpu",
+    "id": "lesson-04-distributed-storage-shuffle",
+    "lesson_type": "concept",
+    "level": "L0",
+    "one_liner": "大数据的本质是把 1 份大文件切块分给百台机器并行算；但只要需要跨机器按 Key 重排汇聚（Shuffle），磁盘与网络 IO 就会瞬间成为性能瓶颈。",
+    "order": 4,
+    "practice_keywords": [
+      "shuffle",
+      "小文件",
+      "倾斜",
+      "spark",
+      "celeborn"
+    ],
+    "practice_levels": [
+      "L0",
+      "L1"
+    ],
+    "prerequisites": [
+      "第 1~3 课"
+    ],
+    "quick_check": {
+      "answer_index": 1,
+      "explanation": "499 快 1 慢是典型的 Shuffle 数据倾斜特征，需抽样定位热点 Key 并通过 Broadcast Join、AQE skewJoin 或加盐拆分解决。",
+      "options": [
+        "对象存储带宽只有 1MB/s",
+        "触发了典型的 Shuffle 数据倾斜（如大量 NULL 或头部大商户 Key 全部哈希到同一个分区）",
+        "Parquet 压缩率太高导致解压失败"
+      ],
+      "question": "某 Spark SQL 作业共有 500 个 Reduce Task，其中 499 个在 20 秒内结束，唯独 1 个 Task 读取了 40GB 数据跑了 50 分钟最终 OOM，最可能的原因是什么？"
+    },
+    "reading_minutes": 7,
+    "source_url": "primer://lesson-04-distributed-storage-shuffle",
+    "stage": "S0",
+    "stage_title": "零基础大数据与数仓通识",
+    "subtitle": "零基础搞懂数据块切分、数据本地性，以及为什么 80% 慢 SQL 都死在 Shuffle",
+    "takeaways": [
+      "写大数据 SQL 的第一条肌肉记忆：先过滤、早裁剪、少 Shuffle、防小文件。",
+      "面试官问「Spark/Hive 任务慢怎么查」，优先看 Stage 里有没有超长尾 Task（数据倾斜）和海量小文件。"
+    ],
+    "title": "第 4 课：分布式存储（HDFS/OSS）与 Shuffle 为什么是大数据性能命门？",
+    "topic": "离线数仓建模与调优"
+  },
+  {
+    "ai_tutor_prompt": "你是国内大厂 OLAP 架构师。我刚学完第 5 课（Doris/StarRocks/ClickHouse 选型全景）。请给我出 2 个真实业务场景（例如「千人同时看多表关联经营大屏」和「每秒写入百万条 App 日志检索」），考我怎么选型并追问原因。",
+    "analogy": {
+      "body": "在没有索引的仓库找某天北京地区的订单，相当于翻遍全库 1 亿页纸；OLAP 引擎先按「日期分区」直接跳过 99% 旧书架，再按「城市前缀排序索引」3 毫秒定位到具体几十页，同时用 SIMD 向量化一次扫 4096 行，如果老板每天只看固定日营收，还提前算好了「物化视图摘要卡」直接秒回。",
+      "title": "类比：图书馆按楼层分馆 + 索引目录 + 常用热书摘要卡"
+    },
+    "core_concepts": [
+      {
+        "example": "Apache Doris / StarRocks / ClickHouse 均深度依赖列式向量化引擎实现亚秒级聚合。",
+        "plain": "多节点并行计算且单次处理一整批列数组（4096 行）而非逐行循环，充分利用 CPU Cache 与 SIMD 指令提速 5~10 倍。",
+        "term": "MPP 架构 + 向量化执行（Vectorized Execution）"
+      },
+      {
+        "example": "企业级 BI 看板与实时经营分析首选 Doris/StarRocks；百亿级日志监控与链路检索常选 ClickHouse 或 Doris 倒排索引。",
+        "plain": "Doris / StarRocks 擅长高并发多表 Join、实时更新与湖仓联邦查询；ClickHouse 擅长超大单宽表日志检索与极致压缩，但高频更新与复杂多表 Join 较重。",
+        "term": "国内三大主流 OLAP 选型边界"
+      }
+    ],
+    "emoji": "bolt",
+    "id": "lesson-05-olap-engine-panorama",
+    "lesson_type": "concept",
+    "level": "L0",
+    "one_liner": "离线数仓跑一次要几分钟，OLAP 引擎靠「列存 + 向量化批量算 + 多级索引 + 分桶裁剪 + 预聚合物化视图」，把亿行分析压到亚秒级。",
+    "order": 5,
+    "practice_keywords": [
+      "doris",
+      "starrocks",
+      "clickhouse",
+      "olap",
+      "物化视图",
+      "索引"
+    ],
+    "practice_levels": [
+      "L0",
+      "L1"
+    ],
+    "prerequisites": [
+      "第 1~4 课"
+    ],
+    "quick_check": {
+      "answer_index": 1,
+      "explanation": "Doris 与 StarRocks 在国内生产中广泛用于高并发多表 Join、实时主键更新与湖仓联邦加速场景。",
+      "options": [
+        "纯 HDFS 文本文件 + Hive MapReduce",
+        "Apache Doris 或 StarRocks（主键更新模型 + MPP 多表 Join + 湖仓 Catalog）",
+        "单机 SQLite"
+      ],
+      "question": "某业务既有每秒 5 万条订单状态实时更新，又要求支撑 500 并发多表 Join 经营看板且能联邦直查 Paimon 湖表，以下哪类 OLAP 引擎最契合？"
+    },
+    "reading_minutes": 7,
+    "source_url": "primer://lesson-05-olap-engine-panorama",
+    "stage": "S0",
+    "stage_title": "零基础大数据与数仓通识",
+    "subtitle": "零基础看懂 MPP 向量化引擎、前缀索引、倒排索引与国内大厂 OLAP 选型逻辑",
+    "takeaways": [
+      "OLAP 快不是魔法，核心靠「少读数据（分区/分桶/索引裁剪）」+「少做重复计算（物化视图）」。",
+      "选型严禁盲目跟风，务必先问清并发 QPS、更新频率、多表 Join 复杂度与是否直查数据湖四件事。"
+    ],
+    "title": "第 5 课：秒级查亿行怎么做到？Doris / StarRocks / ClickHouse 选型全景",
+    "topic": "OLAP 引擎与查询加速"
+  },
+  {
+    "ai_tutor_prompt": "你是大数据平台与数据治理架构师。我刚完成 S0 全部 6 节零基础通识课。请用 3 个快速情景问答检验我是否把「存储/数仓/实时/OLAP/平台降本/治理」串成了一张完整认知地图。",
+    "analogy": {
+      "body": "只管往管网里拼命抽水（堆机器跑任务）迟早破产：FinOps 是装水表查漏水（揪出没人查却每天白跑的僵尸表与冗余副本），DQC 是出水口水质检测（拦住脏数据流进老板看板），字段血缘则是全城管网图纸（上游一改字段立刻知道下游哪 50 个小区停水）。",
+      "title": "类比：城市自来水厂的漏水监测 + 水质检测 + 管网图纸"
+    },
+    "core_concepts": [
+      {
+        "example": "先出部门账单再谈治理，没有账单透明就没有业务方配合降本。",
+        "plain": "将每张表存储与每个任务算力精确分摊到业务团队，用冷热分层、ZSTD 压缩、在离线混部与三阶段回收僵尸表把 TCO 压降 30%~45%。",
+        "term": "大数据 FinOps（成本可见 + 归因 + 治理）"
+      },
+      {
+        "example": "上游发版改表结构前，通过列级血缘提前自动通知所有受影响下游 Owner。",
+        "plain": "血缘记录字段从源表到报表的完整上下游链路；安全分级则把手机号/身份证等 L3/L4 敏感列自动打标并做动态脱敏与权限管控。",
+        "term": "数据血缘（Lineage）与分类分级脱敏"
+      }
+    ],
+    "emoji": "graph",
+    "id": "lesson-06-platform-cost-governance",
+    "lesson_type": "concept",
+    "level": "L0",
+    "one_liner": "初级数据开发只管把 SQL 跑通，资深工程师还要管住「算力存储账单不爆炸、口径不出事故、隐私数据不泄漏」三条生命线。",
+    "order": 6,
+    "practice_keywords": [
+      "finops",
+      "降本",
+      "血缘",
+      "僵尸",
+      "数据契约",
+      "脱敏"
+    ],
+    "practice_levels": [
+      "L0",
+      "L1"
+    ],
+    "prerequisites": [
+      "第 1~5 课"
+    ],
+    "quick_check": {
+      "answer_index": 1,
+      "explanation": "三阶段安全下线机制兼顾财务降本与零误删底线，同时对财务/审计底表设置白名单转冰川归档。",
+      "options": [
+        "半夜写脚本直接 DROP TABLE 立刻释放空间",
+        "走三阶段治理：账单公示并通知 Owner 认领 → 锁表停跑观察 14 天 → 移入低频回收站保留 30 天后再物理释放",
+        "什么都不敢删，继续疯狂买新硬盘"
+      ],
+      "question": "在数据平台推进 FinOps 存储降本清理「90 天无人查询的僵尸表」时，哪种落地流程最专业且零事故？"
+    },
+    "reading_minutes": 6,
+    "source_url": "primer://lesson-06-platform-cost-governance",
+    "stage": "S0",
+    "stage_title": "零基础大数据与数仓通识",
+    "subtitle": "建立工程 + 平台治理双修视野：听懂资源利用率、僵尸表、血缘与安全分级",
+    "takeaways": [
+      "S0 通识阶段已完整走通 6 大专题全景地图；进入 S1 后开始动手搭环境写生产级 SQL 与代码！",
+      "面试从 P6 冲向 P7/P8 的分水岭，就是从「写对一条 SQL」升级到「算清成本账 + 守住质量与安全底线」。"
+    ],
+    "title": "第 6 课：为什么大厂数据团队都在谈 FinOps 降本与数据血缘？",
+    "topic": "大数据平台架构与成本"
+  },
+  {
+    "ai_tutor_prompt": "你是耐心的大数据实战教练。我正在电脑上搭建本地 DuckDB / PySpark 最小实验环境（第 7 课）。如果我贴给你 Java/JAVA_HOME、winutils 或 Python 依赖报错，请只告诉我最直接的一步修复命令。",
+    "analogy": {
+      "body": "企业集群动辄上百台机器，本地根本装不下也不需要手敲 50 个 XML 配置文件。在笔记本上用轻量级 DuckDB 直接查 Parquet 验证 SQL 逻辑，再用 PySpark `local[*]` 体验 DAG、Shuffle 与 Spark UI 执行计划，15 分钟就能进入正反馈实战！",
+      "title": "类比：学开车先在驾校训练场练手，别一上来就自己造发动机"
+    },
+    "code_lab": {
+      "code": [
+        "# 前置安装: pip install pyspark",
+        "from pyspark.sql import SparkSession",
+        "",
+        "spark = (",
+        "    SparkSession.builder.appName('bdf-local-lab')",
+        "    .master('local[*]')",
+        "    .config('spark.sql.adaptive.enabled', 'true')",
+        "    .config('spark.sql.parquet.compression.codec', 'zstd')",
+        "    .getOrCreate()",
+        ")",
+        "",
+        "rows = [",
+        "    ('o1', 'u101', '2026-12-01', 'PAID', 199.0),",
+        "    ('o2', 'u101', '2026-12-01', 'PAID', 89.5),",
+        "    ('o3', 'u102', '2026-12-01', 'CANCEL', 320.0),",
+        "    ('o4', 'u103', '2026-12-02', 'PAID', 560.0),",
+        "]",
+        "df = spark.createDataFrame(rows, ['order_id', 'user_id', 'dt', 'status', 'pay_amount'])",
+        "df.write.mode('overwrite').partitionBy('dt').parquet('./tmp_ods_order_parquet')",
+        "",
+        "ods = spark.read.parquet('./tmp_ods_order_parquet')",
+        "ods.createOrReplaceTempView('ods_order')",
+        "res = spark.sql('''",
+        "    SELECT dt, COUNT(DISTINCT user_id) AS pay_uv, ROUND(SUM(pay_amount), 2) AS gmv",
+        "    FROM ods_order WHERE status = 'PAID' GROUP BY dt ORDER BY dt",
+        "''')",
+        "res.explain('formatted')",
+        "res.show()",
+        "spark.stop()"
+      ],
+      "expected_output": [
+        "+----------+------+-----+",
+        "|        dt|pay_uv|  gmv|",
+        "+----------+------+-----+",
+        "|2026-12-01|     1|288.5|",
+        "|2026-12-02|     1|560.0|",
+        "+----------+------+-----+"
+      ],
+      "filename": "lab07_local_spark_parquet.py",
+      "lab_tasks": [
+        "运行脚本并在本地查看生成的 `./tmp_ods_order_parquet/dt=2026-12-01/` 目录结构，观察分区裁剪目录与 `.zstd.parquet` 文件",
+        "阅读 `res.explain('formatted')` 输出，找出其中的 `PartitionFilters` 与 `Exchange hashpartitioning`（即触发 Shuffle 的位置）"
+      ],
+      "language": "python",
+      "title": "零集群 15 行 Python 跑通 Parquet 列存写入 + Spark SQL 聚合与执行计划",
+      "troubleshoot": [
+        {
+          "fix": "安装 OpenJDK 17（Adoptium Temurin 17）并将 `JAVA_HOME` 加入环境变量；若仅想 1 分钟先跑 SQL，可先用 `pip install duckdb` 替代练习纯 SQL。",
+          "issue": "运行 PySpark 提示 `JAVA_HOME is not set` 或 Java 版本不兼容"
+        },
+        {
+          "fix": "该警告在本地读取常见场景下可忽略；若写 Parquet 报 `winutils.exe` 缺失，配置轻量级 `HADOOP_HOME` 或在 WSL2 / Docker 中运行最省心。",
+          "issue": "Windows 上提示 `HADOOP_HOME and hadoop.home.dir are unset` 警告"
+        }
+      ]
+    },
+    "core_concepts": [
+      {
+        "example": "本地写好 SQL 与 ETL 单元测试跑通后再提交到公司 YARN/K8s 集群，排错效率提速 5 倍。",
+        "plain": "DuckDB 零依赖单文件秒级读写 Parquet/CSV 练窗口函数与建模；PySpark Local 模式完整保留 Catalyst 优化器、AQE 与 localhost:4040 Spark UI。",
+        "term": "双引擎本地极简开发流（DuckDB + PySpark Local）"
+      },
+      {
+        "example": "8GB 内存笔记本即可拉起最小 Kafka + Flink + MinIO 湖仓实验沙箱。",
+        "plain": "涉及 Kafka / MySQL CDC / Flink / MinIO 等多组件联调时，统一用容器编排一键拉起与销毁，不污染宿主机环境。",
+        "term": "Docker Compose 一键沙箱"
+      }
+    ],
+    "emoji": "terminal",
+    "id": "lesson-07-dev-setup-local-bigdata",
+    "lesson_type": "lab",
+    "level": "L1",
+    "one_liner": "新手学大数据最大的绊脚石是折腾 3 天 Hadoop 虚拟机直接劝退；先用 DuckDB + PySpark Local 模式在 10 分钟内跑通第一份 Parquet 宽表。",
+    "order": 7,
+    "practice_keywords": [
+      "spark",
+      "parquet",
+      "zstd",
+      "数仓",
+      "aqe"
+    ],
+    "practice_levels": [
+      "L0",
+      "L1"
+    ],
+    "prerequisites": [
+      "已安装 Python 3.10+ 或 Docker Desktop"
+    ],
+    "quick_check": {
+      "answer_index": 1,
+      "explanation": "`Exchange` 代表数据跨分区重分布（Shuffle 或 Broadcast），是定位离线任务耗时与倾斜的首要切入点。",
+      "options": [
+        "Filter",
+        "Exchange（如 Exchange hashpartitioning）",
+        "Project"
+      ],
+      "question": "在 Spark SQL 执行计划（EXPLAIN）中，看到哪个算子关键字说明当前 SQL 触发了跨节点数据重分布（Shuffle）？"
+    },
+    "reading_minutes": 10,
+    "source_url": "primer://lesson-07-dev-setup-local-bigdata",
+    "stage": "S1",
+    "stage_title": "离线数仓建模与 Spark SQL 实战",
+    "subtitle": "不用买云集群！在自己笔记本上 5 分钟跑通 Parquet 列存分析与本地 Spark SQL",
+    "takeaways": [
+      "切忌把宝贵入门时间消耗在过时的 Hadoop 2.x 伪分布式配置报错上，直接切入 Parquet + Spark SQL + Docker 现代工作流。",
+      "养成每跑完一个 Spark 作业都打开 `http://localhost:4040` 看 SQL DAG 与 Stage Shuffle 体积的职业习惯。"
+    ],
+    "title": "第 7 课：15 分钟搭好零成本本地大数据实操环境（Docker + DuckDB / PySpark）",
+    "topic": "离线数仓建模与调优"
+  },
+  {
+    "ai_tutor_prompt": "你是大厂资深数仓面试官。请基于第 8 课的 20% 高频 SQL，出 1 道「电商用户连续 7 天下单 + 次日留存率」的实战 SQL 题让我手写，然后逐行帮我做性能和边界条件 Code Review。",
+    "analogy": {
+      "body": "很多新手背了上百个冷门 SQL 函数依然写不出业务需求；其实真正每天在美团/阿里/字节数仓里写烂的就 4 个套路：用 `ROW_NUMBER()` 取每单最新状态、用 `date_sub(dt, rn)` 找连续活跃用户、用 `COUNT(DISTINCT)` 改两阶段聚合防 OOM、用 `EXPLAIN` 确认分区裁剪是否生效。",
+      "title": "类比：厨师颠勺的 4 个基本功，组合出 100 道硬菜"
+    },
+    "code_lab": {
+      "code": [
+        "-- 模板 1：ODS 增量日志按最新更新时间幂等去重（DWD 清洗必写）",
+        "WITH dedup_orders AS (",
+        "  SELECT order_id, user_id, dt, pay_amount,",
+        "         ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY update_time DESC) AS rn",
+        "  FROM ods.ods_trade_order_inc",
+        "  WHERE dt >= '2026-12-01' AND dt <= '2026-12-07' -- 严禁对 dt 套函数",
+        "),",
+        "-- 模板 2：经典「连续 N 天活跃/下单」—— 日期减去组内递增序号相等即为同一连续段",
+        "user_days AS (",
+        "  SELECT DISTINCT user_id, CAST(dt AS DATE) AS active_date",
+        "  FROM dedup_orders WHERE rn = 1",
+        "),",
+        "streaks AS (",
+        "  SELECT user_id, active_date,",
+        "         DATE_SUB(active_date, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY active_date)) AS grp_key",
+        "  FROM user_days",
+        ")",
+        "SELECT user_id, MIN(active_date) AS start_dt, MAX(active_date) AS end_dt, COUNT(1) AS streak_days",
+        "FROM streaks",
+        "GROUP BY user_id, grp_key",
+        "HAVING COUNT(1) >= 3;"
+      ],
+      "expected_output": [
+        "user_id | start_dt   | end_dt     | streak_days",
+        "u101    | 2026-12-01 | 2026-12-04 | 4",
+        "u208    | 2026-12-02 | 2026-12-05 | 4"
+      ],
+      "filename": "lab08_top20pct_dw_sql.sql",
+      "lab_tasks": [
+        "把上面 SQL 改写成支持「同一用户一天下多单」而不影响连续天数统计，解释为什么 `user_days` 里的 `DISTINCT` 绝不能省",
+        "思考并写出：如果 `ods_trade_order_inc` 有 10 亿行，计算全月 `COUNT(DISTINCT user_id)` 发生单点 OOM，如何改写成两阶段聚合？"
+      ],
+      "language": "sql",
+      "title": "大厂笔试 + 生产双高频：ODS 幂等去重 + 连续 3 天活跃用户经典 SQL 模板",
+      "troubleshoot": [
+        {
+          "fix": "计算连续天数前必须先按 `(user_id, dt)` 去重得到每日一条的 `user_days`，否则 `ROW_NUMBER()` 步进会错位。",
+          "issue": "结果里同一个用户同一天出现两次导致 `streak_days` 虚高"
+        }
+      ]
+    },
+    "core_concepts": [
+      {
+        "example": "ODS 增量日志回刷去重：`ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY update_time DESC) = 1`。",
+        "plain": "在不折叠明细行的前提下，按组排序取最新快照（去重）、跨行对比上一笔行为（会话切割/漏斗）或算滚动累计值。",
+        "term": "窗口函数三剑客（ROW_NUMBER / LAG / SUM OVER）"
+      },
+      {
+        "example": "把 `WHERE substr(dt,1,7)='2026-12'` 改为 `WHERE dt >= '2026-12-01' AND dt <= '2026-12-31'`，扫描量直降 95%。",
+        "plain": "禁止对分区列套函数（如 `substr(dt,1,7)` 会破坏分区裁剪导致全表扫）；慎用单阶段大基数 `COUNT(DISTINCT)`，大表优先改 `GROUP BY` 两阶段去重。",
+        "term": "防坑 SQL 改写铁律"
+      }
+    ],
+    "emoji": "code",
+    "id": "lesson-08-sql-window-explain-20pct",
+    "lesson_type": "lab",
+    "level": "L1",
+    "one_liner": "离线数仓日常开发与大厂 SQL 面试 80% 的题型，都可以归约到「窗口排序去重、日期差值算连续、分组条件聚合、Map 端预聚合防倾斜」四招。",
+    "order": 8,
+    "practice_keywords": [
+      "sql",
+      "窗口",
+      "倾斜",
+      "join",
+      "spark",
+      "分区"
+    ],
+    "practice_levels": [
+      "L0",
+      "L1"
+    ],
+    "prerequisites": [
+      "第 7 课本地环境"
+    ],
+    "quick_check": {
+      "answer_index": 1,
+      "explanation": "直接对分区列做范围或等值比较才能在编译期静态裁剪分区，对分区列包裹函数往往导致退化为全表 3 年扫描。",
+      "options": [
+        "WHERE SUBSTR(dt, 1, 7) = '2026-12'",
+        "WHERE dt >= '2026-12-01' AND dt <= '2026-12-31'",
+        "WHERE CONCAT(dt, '_ok') LIKE '2026-12%'"
+      ],
+      "question": "表 `dwd_order` 按字符串列 `dt`（如 `'2026-12-01'`）分区存储近 3 年数据，以下哪种 WHERE 写法能正确触发分区裁剪（Partition Pruning）？"
+    },
+    "reading_minutes": 10,
+    "source_url": "primer://lesson-08-sql-window-explain-20pct",
+    "stage": "S1",
+    "stage_title": "离线数仓建模与 Spark SQL 实战",
+    "subtitle": "大厂笔试与日常数仓开发最高频 4 套 SQL 模板：ROW_NUMBER 去重、连续登录、留存漏斗与倾斜改写",
+    "takeaways": [
+      "任何涉及 `LEFT JOIN` 的宽表加工，必须心里默念：右表关联键唯一吗？不唯一就会静默翻倍造假数据！",
+      "手写完核心数仓 SQL 后必看 `EXPLAIN` 三件事：分区裁剪有没有生效、小表有没有走 BroadcastHashJoin、有没有意外笛卡尔积。"
+    ],
+    "title": "第 8 课：搞定 80% 离线研发场景的 20% 高频 SQL（窗口函数、去重与执行计划直觉）",
+    "topic": "离线数仓建模与调优"
+  },
+  {
+    "ai_tutor_prompt": "你是美团离线数仓导师。我正在做第 4 课拉链表实战。请检查我写的历史切片查询条件，并追问我「同一订单一天内变更多次怎么取最新状态」。",
+    "analogy": {
+      "body": "如果你每天把全国所有订单原封不动拍一张全量照片存下来，存储费很快爆表；拉链表只记录「某笔订单在 11-01 到 11-03 是待发货，11-03 至今是已签收」，既能查历史上任意一天的切片，存储空间又能省下 90%。",
+      "title": "类比：带生效日期与失效日期的房产证变更档案"
+    },
+    "code_lab": {
+      "code": "INSERT OVERWRITE TABLE dwd.dwd_trade_order_zipper PARTITION (dt = '${biz_date}')\nSELECT\n    old.order_id, old.user_id, old.order_status, old.pay_amount, old.start_date,\n    CASE WHEN old.end_date = '9999-12-31' AND inc.order_id IS NOT NULL THEN '${biz_date}' ELSE old.end_date END AS end_date\nFROM dwd.dwd_trade_order_zipper old\nLEFT JOIN (SELECT order_id FROM ods.ods_trade_order_inc WHERE dt = '${biz_date}') inc\n  ON old.order_id = inc.order_id\nWHERE old.dt = DATE_SUB('${biz_date}', 1)\nUNION ALL\nSELECT order_id, user_id, order_status, pay_amount, '${biz_date}' AS start_date, '9999-12-31' AS end_date\nFROM ods.ods_trade_order_inc\nWHERE dt = '${biz_date}';",
+      "lab_tasks": [
+        "写出查询 2026-11-15 当天全部订单状态切片的 WHERE 过滤条件",
+        "如果某订单在 11-15 当天经历了「已下单 → 已支付 → 已发货」3 次变更，ODS 增量进入拉链表前应该先做什么去重处理？"
+      ],
+      "language": "sql",
+      "title": "电商订单 DWD 拉链表幂等加工 SQL（Spark SQL / Hive 通用）"
+    },
+    "core_concepts": [
+      {
+        "example": "订单头运费与商品子项混表直接 SUM(运费) 会导致运费重复翻倍。",
+        "plain": "建表前第一件事必须声明「一行数据代表什么」（如一笔订单的单个子商品项），严禁不同粒度混在一张表。",
+        "term": "明确事实表粒度"
+      },
+      {
+        "example": "用 start_date <= '2026-11-20' AND end_date > '2026-11-20' 精确还原历史切片。",
+        "plain": "必须保留历史分区镜像或依赖前一日分区产出今日分区，确保重跑某天任务结果完全一致。",
+        "term": "拉链表幂等重跑"
+      }
+    ],
+    "emoji": "code",
+    "id": "lesson-04-kimball-modeling-lab",
+    "lesson_type": "lab",
+    "level": "L1",
+    "one_liner": "掌握总线矩阵、事实表粒度声明与幂等拉链表闭链/开链 SQL，是国内大厂数仓研发最核心的基本功。",
+    "order": 9,
+    "practice_keywords": [
+      "kimball",
+      "拉链表",
+      "维度建模",
+      "scd",
+      "总线矩阵"
+    ],
+    "practice_levels": [
+      "L1"
+    ],
+    "prerequisites": [
+      "按顺序跟学即可"
+    ],
+    "quick_check": {
+      "answer_index": 1,
+      "explanation": "拉链表左闭右开区间 [start_date, end_date) 记录每条状态的生效周期，查历史某日切片需满足 start_date <= D AND end_date > D。",
+      "options": [
+        "start_date = '2026-11-15'",
+        "start_date <= '2026-11-15' AND end_date > '2026-11-15'",
+        "end_date = '9999-12-31'"
+      ],
+      "question": "在离线数仓拉链表（start_date / end_date）中，如果要准确查出 2026-11-15 当天全部订单的历史状态切片，正确的过滤条件是？"
+    },
+    "reading_minutes": 8,
+    "source_url": "primer://lesson-04-kimball-modeling-lab",
+    "stage": "S1",
+    "stage_title": "离线数仓建模与 Spark 实战",
+    "subtitle": "动手写出电商订单事实表、商品维度表与可回溯历史状态的幂等拉链表",
+    "takeaways": [
+      "拉链表最怕原地覆盖导致无法幂等回滚，生产务必配合临时表校验与近 7 天分区备份。",
+      "所有 DIM 维表上线必须强制保证主键唯一。"
+    ],
+    "title": "第 9 课：Kimball 维度建模与拉链表（SCD Type 2）SQL 实战",
+    "topic": "离线数仓建模与调优"
+  },
+  {
+    "ai_tutor_prompt": "你是国内大厂离线数仓面试官。我刚完成 Capstone v0.1（电商离线数仓）。请对我发起 2 轮实战深挖：重点问我 NULL 值倾斜和 DWS 宽表如何兼顾复用与产出 SLA。",
+    "analogy": {
+      "body": "跑通 SQL 只是起点，国内大厂面试官真正看重的是：你有没有在写入端控住小文件、有没有提前用 AQE/加盐防住头部大商户倾斜、有没有给核心 DWD/DWS 配好对账校验。",
+      "title": "类比：把样板间升级成能抗双十一洪峰的标准化厂房"
+    },
+    "code_lab": {
+      "code": "SET spark.sql.adaptive.enabled=true;\nSET spark.sql.adaptive.coalescePartitions.enabled=true;\nSET spark.sql.adaptive.skewJoin.enabled=true;\nSET spark.sql.parquet.compression.codec=zstd;\n\nINSERT OVERWRITE TABLE dws.dws_trade_user_order_1d PARTITION (dt = '${biz_date}')\nSELECT\n    user_id,\n    COUNT(DISTINCT order_id) AS order_cnt_1d,\n    SUM(pay_amount) AS pay_amt_1d,\n    MAX(city_id) AS latest_city_id\nFROM dwd.dwd_trade_order_detail\nWHERE dt = '${biz_date}' AND is_valid_order = 1\nGROUP BY user_id\nDISTRIBUTE BY CAST(RAND() * 16 AS INT);",
+      "lab_tasks": [
+        "如果 dwd_trade_order_detail 中存在 20% 脏数据 user_id 为 NULL，上述 SQL 会发生什么现象？请改写避免单 Task 卡死",
+        "补充一条验证 dws_trade_user_order_1d 总支付金额与 dwd 层误差 < 0.1% 的对账 SQL"
+      ],
+      "language": "sql",
+      "title": "v0.1 离线电商数仓 DWS 主题宽表 + Spark 生产调优模板"
+    },
+    "core_concepts": [
+      {
+        "example": "开启 AQE 后无需手写复杂加盐即可解决 70% 常规倾斜与小文件问题。",
+        "plain": "自动合并小分区、动态切换 Broadcast Join、运行时自动拆分倾斜 Join 分区。",
+        "term": "Spark 3.x AQE 三板斧"
+      },
+      {
+        "example": "避免动态分区写出数万个 200KB 碎文件拖垮 NameNode 与查询规划。",
+        "plain": "写入前用 DISTRIBUTE BY CAST(RAND()*N AS INT) 把单文件稳控在 128~256MB。",
+        "term": "输出文件数精准控制"
+      }
+    ],
+    "emoji": "flag",
+    "id": "lesson-05-capstone-v01-dw",
+    "lesson_type": "capstone",
+    "level": "L1",
+    "one_liner": "把电商交易 4 层离线数仓落地跑通，并加上 Spark 3.x AQE 防倾斜与 ZSTD 防小文件参数，形成简历第一个扎实项目版本。",
+    "order": 10,
+    "practice_keywords": [
+      "spark",
+      "倾斜",
+      "小文件",
+      "aqe",
+      "数仓"
+    ],
+    "practice_levels": [
+      "L1"
+    ],
+    "prerequisites": [
+      "按顺序跟学即可"
+    ],
+    "quick_check": {
+      "answer_index": 1,
+      "explanation": "所有 NULL 值会哈希到同一个分区，加内存或加分区数都无法打散，必须过滤或加随机前缀打散。",
+      "options": [
+        "把 Executor 内存翻倍硬扛",
+        "先过滤无效 NULL，或对 NULL 键拼接随机前缀 CONCAT('null_', RAND()) 打散后再关联",
+        "把 shuffle.partitions 从 200 调成 20000"
+      ],
+      "question": "Spark SQL 离线作业关联 20 亿行订单表时，发现 15% 的记录关联键 user_id 为 NULL 导致最后 1 个 Task 卡死 1 小时，最直接的根治做法是？"
+    },
+    "reading_minutes": 8,
+    "source_url": "primer://lesson-05-capstone-v01-dw",
+    "stage": "S1",
+    "stage_title": "离线数仓建模与 Spark 实战",
+    "subtitle": "交付 v0.1 里程碑：跑通 ODS→DWD→DWS→ADS 完整 SQL 链路并配齐 AQE 调优基线",
+    "takeaways": [
+      "离线项目讲出「分层设计 + AQE/防倾斜 + 小文件合并 + 跨层金额对账」四件套即超越 80% 初级候选人。"
+    ],
+    "title": "第 10 课 [Capstone v0.1]：搭建国内电商离线数仓 + Spark 倾斜与小文件治理",
+    "topic": "离线数仓建模与调优"
+  },
+  {
+    "ai_tutor_prompt": "你是字节/阿里实时数仓技术专家。我刚写完第 11 课的第一条 Flink SQL 实时窗口作业。请考我 2 个高频实战细节：1) Kafka 分区数与 Flink 并行度怎么配；2) 为什么生产环境严禁直接用 `PROCTIME()` 算财务级 GMV 窗口？",
+    "analogy": {
+      "body": "一个 Topic 有 12 个 Partition，就像 12 条并行安检通道：每条通道内按先来后到严格有序；Flink 作业配 12 个并行度，正好 1 人盯 1 条通道吞吐拉满。如果只设 4 条通道却雇 12 位安检员，剩下 8 位只能干坐着（空闲分区还会卡住 Watermark！）。",
+      "title": "类比：高铁站 12 条安检通道（Kafka Partition）+ 12 位安检员（Flink Subtask）"
+    },
+    "code_lab": {
+      "code": [
+        "-- 可直接在 Flink SQL Client 零外部依赖运行体验流计算",
+        "CREATE TABLE src_orders (",
+        "  order_id STRING,",
+        "  city STRING,",
+        "  pay_amount DECIMAL(10, 2),",
+        "  event_time TIMESTAMP(3),",
+        "  WATERMARK FOR event_time AS event_time - INTERVAL '5' SECOND",
+        ") WITH (",
+        "  'connector' = 'datagen',",
+        "  'rows-per-second' = '20',",
+        "  'fields.pay_amount.min' = '10',",
+        "  'fields.pay_amount.max' = '500'",
+        ");",
+        "",
+        "CREATE TABLE sink_city_gmv (",
+        "  window_start TIMESTAMP(3),",
+        "  window_end TIMESTAMP(3),",
+        "  city STRING,",
+        "  order_cnt BIGINT,",
+        "  total_gmv DECIMAL(18, 2)",
+        ") WITH ('connector' = 'print');",
+        "",
+        "INSERT INTO sink_city_gmv",
+        "SELECT window_start, window_end, city, COUNT(1) AS order_cnt, SUM(pay_amount) AS total_gmv",
+        "FROM TABLE(TUMBLE(TABLE src_orders, DESCRIPTOR(event_time), INTERVAL '1' MINUTE))",
+        "GROUP BY window_start, window_end, city;"
+      ],
+      "expected_output": [
+        "+I[2026-12-05T16:00, 2026-12-05T16:01, shanghai, 312, 79420.50]",
+        "+I[2026-12-05T16:00, 2026-12-05T16:01, beijing, 298, 75110.20]"
+      ],
+      "filename": "lab11_first_flink_sql.sql",
+      "lab_tasks": [
+        "将 `TUMBLE` 滚动窗口改成 `HOP` 滑动窗口（每 10 秒输出过去 1 分钟 GMV），观察输出频率变化",
+        "思考：如果线上把 `datagen` 换成 8 分区的 Kafka Topic，Flink 并行度设成 16 会发生什么问题？"
+      ],
+      "language": "sql",
+      "title": "无需外部集群！Flink SQL Datagen 模拟订单流 → 1 分钟滚动窗口实时 GMV",
+      "troubleshoot": [
+        {
+          "fix": "检查是否设置了 `WATERMARK FOR event_time` 以及是否满足一个完整窗口周期（1 分钟）+ 5 秒允许乱序延迟。",
+          "issue": "跑了 1 分钟控制台没有任何输出"
+        }
+      ]
+    },
+    "core_concepts": [
+      {
+        "example": "业务订单按 `order_id` 哈希进 16 个 Partition，既保单订单顺序又支持 16 并发消费。",
+        "plain": "Topic 是逻辑表，Partition 是物理分片与并发上限，Offset 是消费者读到哪里的书签；Flink 将消费 Offset 存入 Checkpoint 实现精确续读。",
+        "term": "Kafka Topic / Partition / Offset"
+      },
+      {
+        "example": "实时每 1 分钟统计各城市 GMV 与支付笔数写入 Doris/Print。",
+        "plain": "无需手写数百行 Java DataStream 样板代码，用标准 SQL 声明 Kafka Source、Watermark 与 `TUMBLE` 窗口即可落地 70% 企业实时指标。",
+        "term": "Flink SQL 声明式流作业（Source → TVF Window → Sink）"
+      }
+    ],
+    "emoji": "bolt",
+    "id": "lesson-09-kafka-first-flink-job",
+    "lesson_type": "lab",
+    "level": "L1",
+    "one_liner": "Kafka 是实时数仓的「蓄水池与传送带」（靠 Partition 水平扩容），Flink SQL 则像装在传送带上的实时扫描仪，数据一滑过就毫秒级算出窗口指标。",
+    "order": 11,
+    "practice_keywords": [
+      "flink",
+      "kafka",
+      "exactly-once",
+      "watermark",
+      "实时"
+    ],
+    "practice_levels": [
+      "L0",
+      "L1"
+    ],
+    "prerequisites": [
+      "S0 通识 + S1 SQL 基础"
+    ],
+    "quick_check": {
+      "answer_index": 1,
+      "explanation": "一个 Kafka Partition 同一时间只能被消费组内 1 个 Subtask 消费，并行度大于分区数会导致多余 Subtask 永久空闲。",
+      "options": [
+        "32（越大越快）",
+        "8（不超过 Kafka 分区数，或与分区数成约数关系）",
+        "必须固定为 1"
+      ],
+      "question": "某 Kafka 订单 Topic 共有 8 个分区，为了既吃满消费吞吐又不引入永久空闲的 Source Subtask，Flink Kafka Source 并行度最合理的上限是多少？"
+    },
+    "reading_minutes": 9,
+    "source_url": "primer://lesson-09-kafka-first-flink-job",
+    "stage": "S2",
+    "stage_title": "Flink 实时数仓、状态后端与反压调优",
+    "subtitle": "零基础跨过实时计算门槛：搞懂消息队列削峰解耦，写出第一个 1 分钟实时 GMV 滚动窗口",
+    "takeaways": [
+      "经典黄金法则：Flink Kafka Source 算子并行度不要大于 Kafka Topic 的 Partition 数，避免产生永久空闲 Subtask。",
+      "实时 SQL 同样要关注状态生命周期，窗口计算天然带时间边界，无界 `GROUP BY` 则必须配 `table.exec.state.ttl`。"
+    ],
+    "title": "第 11 课：Kafka 分区、Consumer Group 与你的第一条 Flink SQL 实时统计作业",
+    "topic": "Flink 实时计算与流批一体"
+  },
+  {
+    "emoji": "cpu",
+    "id": "lesson-06-flink-watermark-state",
+    "lesson_type": "lab",
+    "level": "L2",
+    "locked": true,
+    "order": 12,
+    "prerequisites": [
+      "按顺序跟学即可"
+    ],
+    "reading_minutes": 8,
+    "source_url": "primer://lesson-06-flink-watermark-state",
+    "stage": "S2",
+    "stage_title": "Flink 实时计算与流批一体",
+    "subtitle": "攻克实时计算最易踩坑的水位线卡死与大状态 Checkpoint 配置",
+    "title": "第 12 课：Flink Event Time、Watermark 空闲分区与 RocksDB 状态管理",
+    "topic": "Flink 实时计算与流批一体"
+  },
+  {
+    "emoji": "zap",
+    "id": "lesson-07-flink-join-backpressure",
+    "lesson_type": "lab",
+    "level": "L2",
+    "locked": true,
+    "order": 13,
+    "prerequisites": [
+      "按顺序跟学即可"
+    ],
+    "reading_minutes": 8,
+    "source_url": "primer://lesson-07-flink-join-backpressure",
+    "stage": "S2",
+    "stage_title": "Flink 实时计算与流批一体",
+    "subtitle": "国内一线大厂 Flink 线上反压标红 10 分钟定位与根治实战",
+    "title": "第 13 课：实时维表 Async Join、反压定位与大促应急止血",
+    "topic": "Flink 实时计算与流批一体"
+  },
+  {
+    "emoji": "flag",
+    "id": "lesson-08-capstone-v02-flink",
+    "lesson_type": "capstone",
+    "level": "L2",
+    "locked": true,
+    "order": 14,
+    "prerequisites": [
+      "按顺序跟学即可"
+    ],
+    "reading_minutes": 8,
+    "source_url": "primer://lesson-08-capstone-v02-flink",
+    "stage": "S2",
+    "stage_title": "Flink 实时计算与流批一体",
+    "subtitle": "交付 v0.2 里程碑：MySQL CDC → Kafka → Flink 实时关联聚合 → 幂等 Sink",
+    "title": "第 14 课 [Capstone v0.2]：端到端 Flink 实时交易大屏与风控宽表链路",
+    "topic": "Flink 实时计算与流批一体"
+  },
+  {
+    "ai_tutor_prompt": "你是国内一线大厂湖仓架构师。我刚学完第 15 课（CDC 无锁入湖与 Paimon/Iceberg/Hudi 选型）。请给我一个「日增 5000 万行订单更新 + 多引擎 Spark/Doris 共读」的需求，考我如何做表格式选型并说明取舍理由。",
+    "analogy": {
+      "body": "传统 Hive 就像直接往网盘丢一堆静态 Parquet 文件，改一行都得重覆盖整个分区；开放表格式（Paimon/Iceberg/Hudi）给文件夹加上了类似 Git 的 Snapshot 清单和变更索引，既能秒级接收 Flink CDC 的单行 UPDATE/DELETE，又能一键回滚到昨天 10 点的历史快照。",
+      "title": "类比：给云盘里的普通 Excel 文件夹装上 Git 版本控制 + 增量日志引擎"
+    },
+    "code_lab": {
+      "code": [
+        "source:",
+        "  type: mysql",
+        "  hostname: mysql-replica.internal",
+        "  port: 3306",
+        "  username: cdc_readonly",
+        "  password: ${MYSQL_CDC_PWD}",
+        "  tables: trade_db.\\.*",
+        "  server-id: 5401-5408 # 多并发切片必须分配独立连续 server-id",
+        "  scan.incremental.snapshot.chunk.size: 8096",
+        "",
+        "sink:",
+        "  type: paimon",
+        "  catalog.properties.metastore: filesystem",
+        "  catalog.properties.warehouse: s3://lakehouse-prod/paimon",
+        "  table.properties.bucket: 16",
+        "  table.properties.changelog-producer: lookup",
+        "  table.properties.deletion-vectors.enabled: true",
+        "",
+        "pipeline:",
+        "  name: sync-trade-mysql-to-paimon",
+        "  parallelism: 4",
+        "  schema.change.behavior: evolve # 自动演进上游新增列"
+      ],
+      "expected_output": [
+        "Pipeline 'sync-trade-mysql-to-paimon' submitted successfully.",
+        "[INFO] Split snapshot chunks completed (0 table locks), switching to Binlog stream...",
+        "[INFO] Auto-created Paimon tables with Deletion Vector enabled (bucket=16)."
+      ],
+      "filename": "lab15_mysql_to_paimon_cdc.yaml",
+      "lab_tasks": [
+        "解释为什么 `source` 中推荐连 `mysql-replica` 从库并配置 `server-id` 区间，而非直连主库且不配 server-id",
+        "结合 `deletion-vectors.enabled: true`，说明它相比纯 Merge-on-Read 如何显著提升下游 Doris/Spark 读性能"
+      ],
+      "language": "yaml",
+      "title": "Flink CDC 3.x 声明式整库入湖（MySQL → Apache Paimon）YAML 实战配置",
+      "troubleshoot": [
+        {
+          "fix": "说明全量切片期间 MySQL Binlog 保留时间太短已被清理；需调大 MySQL `binlog_expire_logs_seconds`（建议 >= 7 天）或提高切片并发。",
+          "issue": "CDC 启动报错 `The slave is connecting using CHANGE MASTER TO MASTER_AUTO_POSITION = 1, but the master has purged binary logs`"
+        }
+      ]
+    },
+    "core_concepts": [
+      {
+        "example": "百亿级核心订单库整库入湖零锁表、零业务停机，且多表合并单条 Binlog 连接防打爆主库。",
+        "plain": "按主键切片并发读取全量历史表，无需 `FLUSH TABLES WITH READ LOCK` 锁业务库，切完片自动无缝衔接 Binlog 增量流实现 Exactly-Once。",
+        "term": "Flink CDC 无锁增量快照（Incremental Snapshot）"
+      },
+      {
+        "example": "国内阿里/美团系 Flink+Doris 流批一体首选 Paimon；出海多云/多引擎开放数仓首选 Iceberg。",
+        "plain": "Apache Paimon 原生 LSM 树与 Flink 深度协同，国内高频主键流式更新与部分列宽表拼接体验极佳；Apache Iceberg 开放生态最广（Spark/Trino/Doris/Snowflake 全家桶 + WAP 分支）；Hudi 早期增量入湖成熟但配置项偏重。",
+        "term": "Paimon vs Iceberg vs Hudi 选型锚点"
+      }
+    ],
+    "emoji": "database",
+    "id": "lesson-10-lakehouse-format-cdc",
+    "lesson_type": "lab",
+    "level": "L1",
+    "one_liner": "Flink CDC 把业务库 MySQL 变更秒级吐进数据湖，而 Paimon / Iceberg / Hudi 用元数据事务日志让对象存储具备了「ACID 更新、时间旅行与流批一体」超能力。",
+    "order": 15,
+    "practice_keywords": [
+      "cdc",
+      "paimon",
+      "iceberg",
+      "lakehouse",
+      "湖仓",
+      "fluss"
+    ],
+    "practice_levels": [
+      "L1",
+      "L2"
+    ],
+    "prerequisites": [
+      "S1 + S2 实时基础"
+    ],
+    "quick_check": {
+      "answer_index": 1,
+      "explanation": "多表共用单条 Binlog 连接或采用整库入湖再下游扇出，可彻底避免多作业重复拉流引发的 MySQL 连接风暴。",
+      "options": [
+        "把每张表的轮询间隔改成 10 秒",
+        "使用 Flink CDC 整库同步 / Pipeline 复用单条 Binlog 采集连接（或先统一落 Kafka/Paimon 再由下游分发）",
+        "直接关闭 MySQL Binlog 改为全表每分钟 SELECT *"
+      ],
+      "question": "使用 Flink CDC 同步 MySQL 核心大表时，为避免 200 张表同时拉起 200 条 Binlog Dump 线程打爆 MySQL 从库网络与 CPU，最佳架构实践是什么？"
+    },
+    "reading_minutes": 9,
+    "source_url": "primer://lesson-10-lakehouse-format-cdc",
+    "stage": "S3",
+    "stage_title": "Paimon/Iceberg 湖仓一体与 Doris/StarRocks 加速",
+    "subtitle": "打通业务库到湖仓的第一公里：无锁全增量一体化同步 + 三大开放表格式横评",
+    "takeaways": [
+      "严禁直接给 100 张 MySQL 表启动 100 个独立 Flink CDC 作业，必须用 Flink CDC 3.x Pipeline 或整库同步复用单条 Binlog 连接！",
+      "表格式选型不是宗教战争：看你的主计算引擎生态（Flink 强实时主键更新倾向 Paimon，多引擎开放分析倾向 Iceberg）。"
+    ],
+    "title": "第 15 课：CDC 实时采集（MySQL Binlog → Lakehouse）与 Paimon / Iceberg / Hudi 表格式选型",
+    "topic": "湖仓一体架构"
+  },
+  {
+    "emoji": "layers",
+    "id": "lesson-09-paimon-lakehouse-lab",
+    "lesson_type": "lab",
+    "level": "L2",
+    "locked": true,
+    "order": 16,
+    "prerequisites": [
+      "按顺序跟学即可"
+    ],
+    "reading_minutes": 8,
+    "source_url": "primer://lesson-09-paimon-lakehouse-lab",
+    "stage": "S3",
+    "stage_title": "湖仓一体与 OLAP 极速分析",
+    "subtitle": "打通国内大厂最火的 Flink + Paimon 流批一体存储底座",
+    "title": "第 16 课：Apache Paimon 实时入湖、Deletion Vector 与独立 Compaction",
+    "topic": "湖仓一体架构"
+  },
+  {
+    "emoji": "lab",
+    "id": "lesson-11-doris-modeling-mv-lab",
+    "lesson_type": "lab",
+    "level": "L2",
+    "locked": true,
+    "order": 17,
+    "prerequisites": [
+      "第 5 课 OLAP 全景 + 第 15 课湖仓基础"
+    ],
+    "reading_minutes": 10,
+    "source_url": "primer://lesson-11-doris-modeling-mv-lab",
+    "stage": "S3",
+    "stage_title": "Paimon/Iceberg 湖仓一体与 Doris/StarRocks 加速",
+    "subtitle": "把 15 秒卡顿大屏优化到 120 毫秒：吃透 Unique MoW、Bitmap 精确去重与透明改写物化视图",
+    "title": "第 17 课：Apache Doris / StarRocks 建表三模型、黄金分桶与异步物化视图加速实战",
+    "topic": "OLAP 引擎与查询加速"
+  },
+  {
+    "emoji": "flag",
+    "id": "lesson-10-capstone-v03-lakehouse",
+    "lesson_type": "capstone",
+    "level": "L2",
+    "locked": true,
+    "order": 18,
+    "prerequisites": [
+      "按顺序跟学即可"
+    ],
+    "reading_minutes": 8,
+    "source_url": "primer://lesson-10-capstone-v03-lakehouse",
+    "stage": "S3",
+    "stage_title": "湖仓一体与 OLAP 极速分析",
+    "subtitle": "交付 v0.3 里程碑：一份数据流批复用 + 亚秒级千 QPS 经营看板",
+    "title": "第 18 课 [Capstone v0.3]：Paimon + Doris/StarRocks 湖仓联邦与物化视图加速",
+    "topic": "OLAP 引擎与查询加速"
+  },
+  {
+    "emoji": "lab",
+    "id": "lesson-11-platform-finops-storage",
+    "lesson_type": "lab",
+    "level": "L3",
+    "locked": true,
+    "order": 19,
+    "prerequisites": [
+      "按顺序跟学即可"
+    ],
+    "reading_minutes": 8,
+    "source_url": "primer://lesson-11-platform-finops-storage",
+    "stage": "S4",
+    "stage_title": "平台架构、FinOps 降本与数据治理",
+    "subtitle": "从「会写 SQL」跃迁到「能管千节点平台与千万级成本账单」的架构师视角",
+    "title": "第 19 课：存算分离架构（K8s + Celeborn + 热缓存）与 FinOps 降本实战",
+    "topic": "大数据平台架构与成本"
+  },
+  {
+    "emoji": "flag",
+    "id": "lesson-12-capstone-v10-governance",
+    "lesson_type": "capstone",
+    "level": "L3",
+    "locked": true,
+    "order": 20,
+    "prerequisites": [
+      "按顺序跟学即可"
+    ],
+    "reading_minutes": 8,
+    "source_url": "primer://lesson-12-capstone-v10-governance",
+    "stage": "S4",
+    "stage_title": "平台架构、FinOps 降本与数据治理",
+    "subtitle": "交付 v1.0 完整架构作品集：补齐数据质量防线、安全脱敏与 STAR 简历深挖",
+    "title": "第 20 课 [Capstone v1.0]：企业级 DQC 阻断、字段血缘与大厂架构面试通关",
+    "topic": "数据治理与资产安全"
+  },
+  {
+    "emoji": "target",
+    "id": "lesson-13-bigdata-interview-sprint",
+    "lesson_type": "lab",
+    "level": "L2",
+    "locked": true,
+    "order": 21,
+    "prerequisites": [
+      "完成 S1~S4 核心课程或有 1 年+ 大数据实战经验"
+    ],
+    "reading_minutes": 10,
+    "source_url": "primer://lesson-13-bigdata-interview-sprint",
+    "stage": "S4",
+    "stage_title": "平台架构、FinOps 降本与数据治理",
+    "subtitle": "把你的工程实战翻译成面试官买单的硬核叙事：架构图画法、量化指标口径与压力追问应答框架",
+    "title": "第 21 课：国内大厂大数据 P6→P8 面试通关冲刺（STAR-A 简历、现场画图与高危追问）",
+    "topic": "数据治理与资产安全"
+  },
+  {
+    "ai_tutor_prompt": "你是关注 2026 大数据前沿演进的首席架构师。我刚读完第 22 课（Doris+Fluss Native Arrow 零拷贝、美团 AIDE 数据研发 Agent、StarRocks 应用可用性治理）。请挑其中 1 个方向与我展开 3 轮前沿架构讨论，帮我沉淀出能在大厂终面脱颖而出的个人洞见。",
+    "analogy": {
+      "body": "过去数据从流进湖再进 OLAP 要在 JNI 边境反复拆箱装箱（78% CPU 白白耗在格式来回转换）；2026 新一代流湖一体直接用 Apache Arrow 统一标准集装箱零拷贝直通；与此同时，美团 AIDE 这类数据研发 Agent 正在把日常 SQL/数仓开发从「人肉翻表写代码」推进到「规则约束 + 语义层审核 + 平台校验的可信交付」。",
+      "title": "类比：高速公路升级为「全自动集装箱多式联运 + 智能调度中枢」"
+    },
+    "core_concepts": [
+      {
+        "example": "2000 万行实时流扫描大幅压降 CPU 与延迟，消除「Kafka 只存行 + 湖只管批」的割裂维护成本。",
+        "plain": "Fluss 提供列式流存储并与 Paimon 统一分层，Doris 通过原生 Rust/Arrow C Data Interface 取代 JNI 逐行转换，消除 78% CPU 算力黑洞并实现流湖 Union Read 边界无缝对齐。",
+        "term": "流湖一体 + Native Arrow 零拷贝（Doris × Fluss × Paimon）"
+      },
+      {
+        "example": "数据治理与语义层建设非但没有被 AI 淘汰，反而成为数据研发 Agent 能否可信交付的生死前提。",
+        "plain": "Agent 落地数仓不是靠 RPA 点页面，而是解耦 User/Rule/资产三层、将执行规范设为不可被召回覆盖的系统约束，并通过业务 Owner 确认与平台实时校验防止语义层「越积越脏」。",
+        "term": "AI-Native 数据研发 Agent 的可信交付边界（美团 AIDE 实践）"
+      },
+      {
+        "example": "解决「机器全绿但线上看板已经雪崩」的经典运维盲区。",
+        "plain": "CPU/内存正常不代表业务可用——必须围绕查询失败率、连接数过载、P95 延迟抖动、Routine Load 并发木桶模型、单库事务上限与 Schema Change 内存红线构建应用层监控与止血 Runbook。",
+        "term": "OLAP 应用层可用性 SRE（StarRocks 生产监控范式）"
+      }
+    ],
+    "emoji": "trend",
+    "id": "lesson-14-frontier-lakehouse-sync",
+    "lesson_type": "concept",
+    "level": "L1",
+    "one_liner": "2026 年大数据架构正沿三条主线高速演进：流湖一体打破 Kafka+湖割裂（Fluss+Paimon+Native Arrow 零拷贝）、OLAP 深水区转向应用级可用性治理、以及 AI-Native 数据研发 Agent 倒逼语义层与可信边界重构。",
+    "order": 22,
+    "practice_keywords": [
+      "fluss",
+      "arrow",
+      "aide",
+      "agent",
+      "starrocks",
+      "routine load",
+      "union read"
+    ],
+    "practice_levels": [
+      "L1",
+      "L2",
+      "L3"
+    ],
+    "prerequisites": [
+      "任意阶段均可读，推荐配合本周最新周报食用"
+    ],
+    "quick_check": {
+      "answer_index": 1,
+      "explanation": "切换至原生 fluss-rust 与 Arrow C Data Interface 零拷贝列式批处理后，彻底消除了 JNI 跨语言逐行转换黑洞。",
+      "options": [
+        "ZSTD 压缩算法完全不支持流数据",
+        "跨 JVM/C++ 语言边界反复做列转行、构造 Java 行对象再转回列式 Block 的高昂转换与拷贝开销",
+        "网络带宽只能跑百兆以太网"
+      ],
+      "question": "根据 Apache Doris 优化读取 Apache Fluss 实时流数据的实测剖析，早期 JNI 链路消耗高达 78% CPU 的最主要性能黑洞是什么？"
+    },
+    "reading_minutes": 8,
+    "source_url": "primer://lesson-14-frontier-lakehouse-sync",
+    "stage": "S4",
+    "stage_title": "平台架构、FinOps 降本与数据治理",
+    "subtitle": "直连本站最新洗入的一线真实案例：从美团 AIDE 数据研发 Agent、Doris+Fluss 零拷贝到 StarRocks 应用可用性治理",
+    "takeaways": [
+      "本课直接联动本站最新洗入的 18 条 2026 真实前沿题库/Runbook/避坑，学完直接点下方配套资产深入精读并开启模拟面试！",
+      "架构师的长期竞争力 = 扎实的经典底座（S0~S4） + 对前沿真实工程论文与大厂博客的持续消化。"
+    ],
+    "title": "第 22 课 [前沿追踪]：2026 湖仓与数据研发前沿演进（Doris Native Arrow / 流湖一体 / 数据研发 Agent）",
+    "topic": "湖仓一体架构"
+  }
+]
