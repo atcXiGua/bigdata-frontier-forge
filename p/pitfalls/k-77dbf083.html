@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hologres 外表查询 MaxCompute 误写 SELECT * 或把并发 executor_max_dop 设成 1，引发全表扫描与单 Worker 负载集中 OOM | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="为了省资源把外表并发参数硬拧成 1，反而把所有读写任务全压到个别 Worker 节点上直接炸内存；加上外表查习惯写 SELECT ，延迟和 OOM 一起找上门。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-77dbf083.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="Hologres 外表查询 MaxCompute 误写 SELECT * 或把并发 executor_max_dop 设成 1，引发全表扫描与单 Worker 负载集中 OOM" />
+  <meta property="og:description" content="为了省资源把外表并发参数硬拧成 1，反而把所有读写任务全压到个别 Worker 节点上直接炸内存；加上外表查习惯写 SELECT ，延迟和 OOM 一起找上门。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-77dbf083.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Hologres 外表查询 MaxCompute 误写 SELECT * 或把并发 executor_max_dop 设成 1，引发全表扫描与单 Worker 负载集中 OOM","description":"为了省资源把外表并发参数硬拧成 1，反而把所有读写任务全压到个别 Worker 节点上直接炸内存；加上外表查习惯写 SELECT ，延迟和 OOM 一起找上门。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-77dbf083.html","inLanguage":"zh-CN","about":"OLAP 引擎与查询加速"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=pitfalls&amp;id=k-77dbf083">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">OLAP 引擎与查询加速</span><span class="badge">L1</span><span class="badge">阿里云 / MaxCompute &amp; Flink</span></div>
+        <h1>Hologres 外表查询 MaxCompute 误写 SELECT * 或把并发 executor_max_dop 设成 1，引发全表扫描与单 Worker 负载集中 OOM</h1>
+        <div class="summary"><strong>一句话看懂：</strong>为了省资源把外表并发参数硬拧成 1，反而把所有读写任务全压到个别 Worker 节点上直接炸内存；加上外表查习惯写 SELECT *，延迟和 OOM 一起找上门。</div>
+        <h2>故障现象</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">在 Hologres 中通过外表直查 MaxCompute 大表时，查询耗时剧烈抖动，高并发读写期间个别 Worker 节点内存瞬间飙红触发 OOM，牵连同实例在线核心业务。</p></div></div>
+        <h2>底层根因</h2><div class="md-wrap"><div class="md-prose"><ol class="md-list md-ol"><li>外表查询缺少列裁剪与分区过滤（<code class="inline-code">SELECT *</code> 且不带分区 <code class="inline-code">WHERE</code>）会导致跨网拉取全表全部列与全部分区数据。</li><li>误以为把 <code class="inline-code">hg_foreign_table_executor_max_dop</code> 调成极小值（如 <code class="inline-code">1</code>）就能限流保护集群，反而导致并发读写请求过度集中在少数固定 Worker 上，造成局部内存过载 OOM。</li></ol></div></div>
+        <h2>架构解法</h2><div class="card"><div class="md-prose"><ol class="md-list md-ol"><li><strong>严禁外表 <code class="inline-code">SELECT *</code></strong>：只选业务必需列，且每一条外表查询必须强制附带分区过滤条件。</li><li><strong>合理配置并发与分片参数</strong>：不要将 <code class="inline-code">hg_foreign_table_executor_max_dop</code> 设为 <code class="inline-code">1</code>（大表场景推荐设为如 <code class="inline-code">32</code> 并控制 <code class="inline-code">hg_foreign_table_max_partition_limit = 128</code>、<code class="inline-code">hg_foreign_table_split_size = 128</code>）。</li><li><strong>重型 ETL/大查询走 Serverless</strong>：利用 Hologres Serverless 算力隔离大批量导入与重查询，保护在线实例不 OOM。</li></ol></div></div>
+        <h2>反模式警示</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">外表查询习惯性写 <code class="inline-code">SELECT *</code> 漏加分区过滤，且在排查资源争抢时直接将 <code class="inline-code">hg_foreign_table_executor_max_dop</code> 拧成 <code class="inline-code">1</code>。</p></div></div>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://www.alibabacloud.com/help/en/hologres/user-guide/optimize-the-performance-of-querying-maxcompute-tables-in-hologres" target="_blank" rel="noopener noreferrer">阿里云 Hologres 官方文档：加速查询 MaxCompute 离线表最佳实践 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：Do not set hg_foreign_table_executor_max_dop to a very low value such as 1. Doing so can concentrate load on specific workers during concurrent read and write operations, triggering OOM errors.</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=pitfalls&amp;id=k-77dbf083">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

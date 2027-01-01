@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Apache Paimon 四种 Changelog Producer（none / input / lookup / full-compaction）底层机制有何区别？生产如何按延迟与成本选型？ | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="下游流读如果只需要主键 Upsert 用 none 最省；上游自带完整前后像用 input；无前后像又想秒级出完整回撤流选 lookup；能忍分钟级延迟省内存选 full-compaction。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-88e2a650.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="Apache Paimon 四种 Changelog Producer（none / input / lookup / full-compaction）底层机制有何区别？生产如何按延迟与成本选型？" />
+  <meta property="og:description" content="下游流读如果只需要主键 Upsert 用 none 最省；上游自带完整前后像用 input；无前后像又想秒级出完整回撤流选 lookup；能忍分钟级延迟省内存选 full-compaction。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-88e2a650.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Apache Paimon 四种 Changelog Producer（none / input / lookup / full-compaction）底层机制有何区别？生产如何按延迟与成本选型？","description":"下游流读如果只需要主键 Upsert 用 none 最省；上游自带完整前后像用 input；无前后像又想秒级出完整回撤流选 lookup；能忍分钟级延迟省内存选 full-compaction。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-88e2a650.html","inLanguage":"zh-CN","about":"湖仓一体架构"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-88e2a650">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">湖仓一体架构</span><span class="badge">L2</span><span class="badge">Apache 开源与中文社区</span></div>
+        <h1>Apache Paimon 四种 Changelog Producer（none / input / lookup / full-compaction）底层机制有何区别？生产如何按延迟与成本选型？</h1>
+        <div class="summary"><strong>一句话看懂：</strong>下游流读如果只需要主键 Upsert 用 none 最省；上游自带完整前后像用 input；无前后像又想秒级出完整回撤流选 lookup；能忍分钟级延迟省内存选 full-compaction。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">实时订单入 Paimon 主键表后，下游要接 Flink SQL 做 <code class="inline-code">SUM(pay_amount)</code> 实时聚合。使用默认 <code class="inline-code">changelog-producer = none</code> 后，Flink 自动插入了一个超重的 <code class="inline-code">ChangelogNormalize</code> 状态算子把内存直接打爆。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><p class="md-p">当一条订单金额从 <code class="inline-code">4</code> 改成 <code class="inline-code">5</code> 时，下游做 <code class="inline-code">SUM</code> 聚合必须拿到完整的前后镜像（<code class="inline-code">-U: 4</code> 和 <code class="inline-code">+U: 5</code>）才能精准扣减旧值加上新值。Paimon 提供 4 种 <code class="inline-code">changelog-producer</code> 策略，本质是在<strong>写端成本、存储开销与端到端延迟</strong>之间做权衡：</p><div class="md-table-wrap"><table class="md-table"><thead><tr><th style="text-align:left">模式</th><th style="text-align:left">旧值（<code class="inline-code">-U</code>）来源</th><th style="text-align:left">延迟特性</th><th style="text-align:left">最佳适用场景</th></tr></thead><tbody><tr><td style="text-align:left"><code class="inline-code">none</code>（默认）</td><td style="text-align:left">写端不生成，交由消费端状态补齐</td><td style="text-align:left">最低写开销</td><td style="text-align:left">下游是幂等 Upsert Sink，不需要完整回撤流</td></tr><tr><td style="text-align:left"><code class="inline-code">input</code></td><td style="text-align:left">直接透传上游源端提供的完整前后像</td><td style="text-align:left">极低延迟</td><td style="text-align:left">上游是完整 MySQL CDC 或 Flink 状态流，且非 Partial-Update 拼宽表</td></tr><tr><td style="text-align:left"><code class="inline-code">lookup</code></td><td style="text-align:left">Compaction 阶段通过本地/内存缓存查旧行生成差分</td><td style="text-align:left">每次 Checkpoint 提交即产出（秒/分钟级）</td><td style="text-align:left">上游无 <code class="inline-code">-U</code> 或使用 Partial-Update/Aggregation 引擎，且要求低延迟完整流读</td></tr><tr><td style="text-align:left"><code class="inline-code">full-compaction</code></td><td style="text-align:left">对比两次全量 Compaction 结果产出差分</td><td style="text-align:left">周期性（十几分钟级，可折叠中间更新）</td><td style="text-align:left">下游可容忍较高延迟，希望省去 <code class="inline-code">lookup</code> 本地缓存成本</td></tr></tbody></table></div><p class="md-p"><strong>生产关键注意</strong>：开启 Deletion Vector 时支持 <code class="inline-code">none</code> / <code class="inline-code">input</code> / <code class="inline-code">lookup</code>，<strong>不支持 <code class="inline-code">full-compaction</code></strong>；若 Checkpoint 周期短且分桶多，建议同时配置 <code class="inline-code">precommit-compact = true</code> 合并碎小 Changelog 文件。</p></div></div>
+        <h2>核心得分点</h2><ul><li>讲清完整 Changelog（-U/+U）对下游实时聚合正确性的意义，以及 none 模式下 Flink ChangelogNormalize 的状态代价</li><li>精准对比 none、input、lookup、full-compaction 四种模式的旧值来源与延迟/成本权衡</li><li>点出 Deletion Vector 与 full-compaction 不兼容、lookup 需控 <code class="inline-code">lookup.cache-max-memory-size</code> 与磁盘上限</li><li>给出短 Checkpoint 多分桶场景开启 <code class="inline-code">precommit-compact = true</code> 治理小 Changelog 文件的实战经验</li></ul>
+        <h2>面试高频追问</h2><ol><li>如果盲目设置 <code class="inline-code">scan.remove-normalize = true</code> 去掉消费端 Normalize 算子，什么情况下会导致指标悄悄算错？</li><li>使用 <code class="inline-code">lookup</code> 模式时，开启 <code class="inline-code">write-only = true</code> 配合独立异步 Compaction 作业会对下游消费延迟产生什么影响？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://paimon.apache.org/docs/master/primary-key-table/changelog-producer/" target="_blank" rel="noopener noreferrer">Apache Paimon 官方文档：Primary-Key Table Changelog Producer（none / input / lookup / full-compaction） ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：A full changelog includes the old row needed to retract an update; choose none, input, lookup, or full-compaction based on whether upstream supplies before images and consumer latency budgets. Deletion-vector tables do not support full-compaction.</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-88e2a650">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

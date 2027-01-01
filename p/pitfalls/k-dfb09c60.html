@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>字节跳动 ByConity 生产警示：未区分重型 ELT 与在线点查模式或超限单批元数据写入，触发整句重跑雪崩与事务失败 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="跑重型数仓加工不开 BSP 会因单点 OOM 整句重算；单次原子提交塞入超 10MB 元数据则会撞上分布式 KV 上限，必须走两阶段提交与合理批度。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-dfb09c60.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="字节跳动 ByConity 生产警示：未区分重型 ELT 与在线点查模式或超限单批元数据写入，触发整句重跑雪崩与事务失败" />
+  <meta property="og:description" content="跑重型数仓加工不开 BSP 会因单点 OOM 整句重算；单次原子提交塞入超 10MB 元数据则会撞上分布式 KV 上限，必须走两阶段提交与合理批度。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-dfb09c60.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"字节跳动 ByConity 生产警示：未区分重型 ELT 与在线点查模式或超限单批元数据写入，触发整句重跑雪崩与事务失败","description":"跑重型数仓加工不开 BSP 会因单点 OOM 整句重算；单次原子提交塞入超 10MB 元数据则会撞上分布式 KV 上限，必须走两阶段提交与合理批度。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-dfb09c60.html","inLanguage":"zh-CN","about":"大数据平台架构与成本"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=pitfalls&amp;id=k-dfb09c60">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">大数据平台架构与成本</span><span class="badge">L2</span><span class="badge">字节跳动 / 火山引擎</span></div>
+        <h1>字节跳动 ByConity 生产警示：未区分重型 ELT 与在线点查模式或超限单批元数据写入，触发整句重跑雪崩与事务失败</h1>
+        <div class="summary"><strong>一句话看懂：</strong>跑重型数仓加工不开 BSP 会因单点 OOM 整句重算；单次原子提交塞入超 10MB 元数据则会撞上分布式 KV 上限，必须走两阶段提交与合理批度。</div>
+        <h2>故障现象</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">在 ClickHouse / ByConity 集群同时混跑重型小时级大宽表 ETL 与高并发 BI 查询时，单节点一报 Memory Limit Exceeded 就导致整个 ETL 从头重跑，甚至引发并发查询连锁雪崩或大事务元数据提交超时。</p></div></div>
+        <h2>底层根因</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">默认 MPP 流式执行模式面向低延迟 OLAP，缺乏 Stage 切分与 Task 级容错，单节点失败必须全查询重算；同时底层分布式 KV（如 FoundationDB）对单次原子写 Value 有硬大小限制（如 10MB），一次性提交过多碎小 Part 会冲击元数据事务性能。</p></div></div>
+        <h2>架构解法</h2><div class="card"><div class="md-prose"><ol class="md-list md-ol"><li><strong>重型 ELT 显式启用 BSP 容错模式</strong>：设置 <code class="inline-code">bsp_mode = 1</code> 与 <code class="inline-code">bsp_max_retry_num</code>，按 Shuffle 拆分为多 Stage 支持 Task 级失败局部重试，并通过调大并发度摊薄单机内存峰值；</li><li><strong>计算组物理隔离</strong>：利用存算分离架构将重型 ELT Worker 组与在线高并发 BI Worker 组物理隔离，杜绝内存互抢；</li><li><strong>控制导入批次大小与依赖两阶段元数据提交</strong>：聚合微批写入减少碎 Part 数量，避免高频小事务和超大元数据提交打满 FoundationDB / TSO。</li></ol></div></div>
+        <h2>反模式警示</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">不区分负载类型，把耗时半小时的复杂 Join ETL 留在默认 MPP 模式下跟在线 BI 混跑，且频繁高频导入碎小 Part 冲击元数据 KV。</p></div></div>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://byconity.github.io/docs/admin-guides/transaction-management" target="_blank" rel="noopener noreferrer">字节跳动开源 ByConity 官方文档：基于 FoundationDB 与 TSO 的两阶段事务与 RC 隔离管理 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：Because distributed KV stores like FoundationDB limit single atomic write values (e.g. 10MB), ByConity uses two-stage commits for metadata, while BSP mode provides task-level retry to avoid full-query restart avalanches.</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=pitfalls&amp;id=k-dfb09c60">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

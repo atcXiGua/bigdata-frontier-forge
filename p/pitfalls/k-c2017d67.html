@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>滴滴 OLAP 架构演进警示：为不同需求盲目叠加 Presto / Druid / ClickHouse 多套引擎烟囱，引发多份存储冗余与 5 倍集群成本 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="每来一个新报表需求就新搭一套 OLAP 引擎，结果数据同一份存三遍、SQL 语法不互通、机器堆到 60 多台还天天查出两套对不上的数。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-c2017d67.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="滴滴 OLAP 架构演进警示：为不同需求盲目叠加 Presto / Druid / ClickHouse 多套引擎烟囱，引发多份存储冗余与 5 倍集群成本" />
+  <meta property="og:description" content="每来一个新报表需求就新搭一套 OLAP 引擎，结果数据同一份存三遍、SQL 语法不互通、机器堆到 60 多台还天天查出两套对不上的数。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-c2017d67.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"滴滴 OLAP 架构演进警示：为不同需求盲目叠加 Presto / Druid / ClickHouse 多套引擎烟囱，引发多份存储冗余与 5 倍集群成本","description":"每来一个新报表需求就新搭一套 OLAP 引擎，结果数据同一份存三遍、SQL 语法不互通、机器堆到 60 多台还天天查出两套对不上的数。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-c2017d67.html","inLanguage":"zh-CN","about":"大数据平台架构与成本"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=pitfalls&amp;id=k-c2017d67">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">大数据平台架构与成本</span><span class="badge">L1</span><span class="badge">国内一线实战（携程/滴滴/快手/B站）</span></div>
+        <h1>滴滴 OLAP 架构演进警示：为不同需求盲目叠加 Presto / Druid / ClickHouse 多套引擎烟囱，引发多份存储冗余与 5 倍集群成本</h1>
+        <div class="summary"><strong>一句话看懂：</strong>每来一个新报表需求就新搭一套 OLAP 引擎，结果数据同一份存三遍、SQL 语法不互通、机器堆到 60 多台还天天查出两套对不上的数。</div>
+        <h2>故障现象</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">数据团队同时维护 3~4 套 OLAP 引擎，集群机器膨胀至 60+ 节点；分析师经常抱怨不知道去哪个系统查数、同一份指标在不同看板口径不一致，且每次业务加字段都要同时改多条数据同步链路。</p></div></div>
+        <h2>底层根因</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">缺少统一的平台技术选型收敛机制：早期分别用 Presto 做联邦查询、Druid 做实时聚合、ClickHouse 做单表宽表扫描，各自补短板却带来了<strong>指数级上升的运维复杂度、重复数据搬运链路、多份磁盘存储冗余和跨引擎语义割裂</strong>。</p></div></div>
+        <h2>架构解法</h2><div class="card"><div class="md-prose"><ol class="md-list md-ol"><li><strong>以“统一引擎 + 湖仓直查”收敛烟囱</strong>：评估并收敛到同时具备高并发多表 JOIN、秒级实时更新与开放数据湖直查能力的统一 OLAP 引擎（如 StarRocks / Doris）。</li><li><strong>拆掉冗余宽表同步链路</strong>：利用现代 MPP 向量化引擎的多表 JOIN 与物化视图能力，减少非必要的提前拍扁搬运。</li><li><strong>建立平台成本台账（FinOps）</strong>：定期核算每套引擎的节点数、存储冗余率与单位查询成本——滴滴收敛后节点从 <strong>60+ 降至 &lt;10</strong>、存储省 <strong>40%</strong>、综合成本直降 <strong>&gt;80%</strong>。</li></ol></div></div>
+        <h2>反模式警示</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">来一个新业务场景就顺手引入一套新 OLAP 引擎凑数，从不做存量引擎退场与平台架构收敛治理。</p></div></div>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://www.starrocks.io/blog/reduced-80-cost-didis-journey-from-multiple-olap-engines-to-starrocks/index.html" target="_blank" rel="noopener noreferrer">滴滴出行 OLAP 统一收敛至 StarRocks 降本 80% 架构实践 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：Managing multiple OLAP systems, such as Presto, Clickhouse and Apache Druid, became increasingly complex... increasing the risk of data inconsistencies.</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=pitfalls&amp;id=k-c2017d67">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

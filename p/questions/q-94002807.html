@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>高频实时写入下 StarRocks Schema Change 失败的三类根因与三副本容灾边界 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="高频写入大表做加减列变更失败，常见卡在默认内存上限、超时或三副本同步异常，需避开高峰、调大变更内存并核对副本健康度。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-94002807.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="高频实时写入下 StarRocks Schema Change 失败的三类根因与三副本容灾边界" />
+  <meta property="og:description" content="高频写入大表做加减列变更失败，常见卡在默认内存上限、超时或三副本同步异常，需避开高峰、调大变更内存并核对副本健康度。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-94002807.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"高频实时写入下 StarRocks Schema Change 失败的三类根因与三副本容灾边界","description":"高频写入大表做加减列变更失败，常见卡在默认内存上限、超时或三副本同步异常，需避开高峰、调大变更内存并核对副本健康度。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-94002807.html","inLanguage":"zh-CN","about":"OLAP 引擎与查询加速"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-94002807">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">OLAP 引擎与查询加速</span><span class="badge">L2</span><span class="badge">Apache 开源与中文社区</span></div>
+        <h1>高频实时写入下 StarRocks Schema Change 失败的三类根因与三副本容灾边界</h1>
+        <div class="summary"><strong>一句话看懂：</strong>高频写入大表做加减列变更失败，常见卡在默认内存上限、超时或三副本同步异常，需避开高峰、调大变更内存并核对副本健康度。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">某电商核心数仓团队对正在承接高频实时写入的 3 副本业务大表执行加减列变更（Schema Change），监控触发 1 分钟内 schema_change 失败超 1 次告警。日志同时出现内存超限与副本创建异常提示，且业务不允许直接停止线上实时查询服务，需给出系统化的定位步骤、参数权衡及副本修复边界。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><ol class="md-list md-ol"><li>根因分层定位：当 1 分钟内 Schema Change 失败次数（starrocks_be_engine_requests_total{type=&quot;schema_change&quot;, status=&quot;failed&quot;}）大于 1 时，首先执行 SHOW ALTER COLUMN FROM $db 检查 Msg 字段；若 Msg 为空，则结合返回的 JobId 检索 Leader FE 日志确认失败阶段。2. 三类核心根因与参数调优：第一，单任务内存超限。Schema Change 单线程默认内存上限为 2GB（2147483648 字节），当 be.WARNING 出现 Memory of schema change task exceed limit（如 DirectSchemaChange Used 超过 2147483648）时，需动态调大 BE 配置 memory_limitation_per_thread_for_schema_change（例如通过 UPDATE information_schema.be_configs SET value = 8 WHERE name = &quot;memory_limitation_per_thread_for_schema_change&quot; 放宽至 8GB），但需权衡 BE 整体可用内存余量，防止并发变更高峰挤占查询内存。第二，建表与数据重写超时。Schema Change 本质是创建一组新 Tablet 并重写原数据，若日志报 Create replicas failed，可将 FE 超时参数 tablet_create_timeout_second 从默认 10 秒调大至 60 秒，同时将 BE 参数 alter_tablet_worker_count 调大（如设为 6）以加速副本创建线程处理。第三，副本异常阻断。当 be.WARNING 出现 tablet is not normal 时，通过 SHOW PROC &#x27;/statistic&#x27; 检查集群级 UnhealthyTabletNum，再逐层执行 show proc &#x27;/statistic/Dbid&#x27;、SHOW TABLET &lt;tablet_id&gt; 及返回的 DetailCmd 定位具体坏副本。3. 线上容灾红线与落地策略：高频实时写入场景下，三副本间写入进度短暂差异极易导致副本不一致，最稳妥的落地做法是先降低写入频率或短暂停写，待副本自动追平恢复后再重试变更。生产环境严格依赖 3 副本高可用，仅当通过诊断命令明确核实同一 Tablet 的另外两个副本均处于健康状态时，才允许将唯一的异常副本强制标记为 BAD 以触发自动修复，避免盲目操作破坏数据完整性。</li></ol></div></div>
+        <h2>核心得分点</h2><ul><li>先用 SHOW ALTER COLUMN FROM $db 查看 Msg 报错，缺失时按 JobId 检索 Leader FE 日志定位失败环节</li><li>单任务默认 2GB 内存超限（be.WARNING 报 Memory of schema change task exceed limit）可通过调大 BE 参数 memory_limitation_per_thread_for_schema_change 解决</li><li>创建新 Tablet 与数据重写超时（Create replicas failed）需同步调整 FE tablet_create_timeout_second（默认 10s 调至 60s）与 BE alter_tablet_worker_count（如调至 6）</li><li>高频写入引起三副本进度不一致导致 tablet is not normal 时，需先降频或短暂停写等待追平；仅在其余两副本确认健康时才可将唯一坏副本标 BAD 修复</li></ul>
+        <h2>面试高频追问</h2><ol><li>为什么高频实时写入会导致原本正常的 3 副本 Tablet 在执行 Schema Change 时出现状态不一致报错，工程上应如何协调变更窗口？</li><li>当把单线程 Schema Change 内存上限 memory_limitation_per_thread_for_schema_change 从 2GB 调大到 8GB 并增加 alter_tablet_worker_count 时，会对在线查询稳定性产生什么副作用？</li><li>如果通过 SHOW TABLET 查到某个 Tablet 有两个副本同时处于异常状态，为什么严禁直接强标 BAD，此时应采用什么兜底思路？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://www.starrocks.io/blog/starrocks-monitor-alert-guide_part-3-application-availability" target="_blank" rel="noopener noreferrer">StarRocks Monitor &amp; Alert Guide_Part 3: Application Availability ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：This error occurs when the memory used by a single schema change task exceeds the default limit of 2 GB. The limit is controlled by the following BE configuration parameter: memory_limitation_per_thread_for_schema_change | Increase the tablet creation timeout: ADMIN SET FRONTEND CONFIG (&quot;tablet_create_timeout_second&quot; = &quot;60&quot;); # Default: 10 | Production environments strictly require 3-replica configurations. If exactly one tablet has an abnormal replica (and the other two are healthy), you can force-mark it as BAD to trigger repair (ensure that the other replicas are healthy before doing this).</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-94002807">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

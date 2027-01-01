@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StarRocks Routine Load 消费积压与单库写入事务超限的链路排查及调优 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="StarRocks 实时导入积压和事务超限，重点查下游写入瓶颈、合并速度与单库并发事务配额，通过合批降频和调并发参数疏通链路。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-ea447ee7.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="StarRocks Routine Load 消费积压与单库写入事务超限的链路排查及调优" />
+  <meta property="og:description" content="StarRocks 实时导入积压和事务超限，重点查下游写入瓶颈、合并速度与单库并发事务配额，通过合批降频和调并发参数疏通链路。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-ea447ee7.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"StarRocks Routine Load 消费积压与单库写入事务超限的链路排查及调优","description":"StarRocks 实时导入积压和事务超限，重点查下游写入瓶颈、合并速度与单库并发事务配额，通过合批降频和调并发参数疏通链路。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-ea447ee7.html","inLanguage":"zh-CN","about":"OLAP 引擎与查询加速"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-ea447ee7">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">OLAP 引擎与查询加速</span><span class="badge">L2</span><span class="badge">Apache 开源与中文社区</span></div>
+        <h1>StarRocks Routine Load 消费积压与单库写入事务超限的链路排查及调优</h1>
+        <div class="summary"><strong>一句话看懂：</strong>StarRocks 实时导入积压和事务超限，重点查下游写入瓶颈、合并速度与单库并发事务配额，通过合批降频和调并发参数疏通链路。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">某核心实时数仓采用 Kafka 对接 StarRocks Routine Load 承接交易与日志流写入。业务高峰期监控出现单分区最大消费延迟（starrocks_fe_routine_load_max_lag_of_partition）超过 300,000 条消息告警，且单库活跃导入事务数（starrocks_fe_txn_running）突破 900 阈值，部分任务进入 PAUSED 状态，实时看板延迟显著上升。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><ol class="md-list md-ol"><li>根因分流排查：首先执行 SHOW ROUTINE LOAD FROM $db 确认作业状态。若为 PAUSED（单集群有作业进入 PAUSED 即需告警），应重点检查 ReasonOfStateChanged、ErrorLogUrls，并运行 TrackingSQL 字段给出的 SQL 获取具体报错；若为 NEED_SCHEDULE（超 3 个需告警）或 RUNNING 状态但消费积压超 300,000 条消息，则进入并发度与写入性能排查。2. 并发度四元木桶模型与调优：单个 Routine Load 作业的实际并发度由 kafka_partition_num、desired_concurrent_number、alive_be_num 与 FE 配置 max_routine_load_task_concurrent_num（默认 5）四者的最小值决定。若 Kafka 分区与 BE 节点充足，除通过 ALTER ROUTINE LOAD 调大 desired_concurrent_number 外，必须同步关注 FE 默认并发上限 5 是否卡住了扩展空间。3. 事务超限应急与写入/Publish 瓶颈拆解：当单库运行中事务数（starrocks_fe_txn_running，v3.1.16/v3.2.12/v3.3.5+ 支持）超过 900（v3.1 之前为 90）时，可先用 ADMIN SET FRONTEND CONFIG (&quot;max_running_txn_num_per_db&quot; = &quot;2000&quot;) 临时放宽上限避免新导入被直接拒掉，同时在 Leader FE 日志中拆解事务耗时。若日志呈现类似 write cost: 6750ms 而 wait for publish cost: 126ms、publish rpc cost: 147ms 的特征，说明瓶颈在 BE 写入队列饱和，需检查 Grafana 的 BE LOAD 面板或评估扩容 BE；若是 Primary Key 主键表在 Publish 阶段因 build persistent index finish tablet 耗时达秒级（如正则匹配 time: [0-9]{4,}ms）拖慢整体事务释放，可在 be.conf 中临时配置 skip_pk_preload = true 关闭预加载作为应急权衡，用首次读取略微增高换取写入 Publish 通畅。</li></ol></div></div>
+        <h2>核心得分点</h2><ul><li>先执行 SHOW ROUTINE LOAD 区分 PAUSED 与 RUNNING 状态，PAUSED 态优先查 ReasonOfStateChanged 与 TrackingSQL 定位错误数据</li><li>单作业并发度受限于 Kafka 分区数、desired_concurrent_number、存活 BE 数及 FE 参数 max_routine_load_task_concurrent_num（默认 5）四者最小值</li><li>单库运行事务超 900（3.1 前版本为 90）时，可临时调大 max_running_txn_num_per_db 至 2000 止血并同步排查慢写根因</li><li>通过 Leader FE 日志对比 write cost 与 wait for publish cost / publish rpc cost 区分 BE 写队列饱和与主键表索引构建慢问题</li></ul>
+        <h2>面试高频追问</h2><ol><li>如果在 Kafka 分区数和 BE 节点数都充足的情况下，调大 desired_concurrent_number 后 Routine Load 积压仍未缓解，下一步如何从写入阶段和 Publish 阶段区分瓶颈？</li><li>对于 Primary Key 主键表，为什么 Publish 阶段容易成为写入延迟毛刺源，临时开启 skip_pk_preload = true 会带来什么权衡取舍？</li><li>当单库运行中导入事务数超过 900 触发告警时，直接把 max_running_txn_num_per_db 调到 2000 有什么潜在风险？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://www.starrocks.io/blog/starrocks-monitor-alert-guide_part-3-application-availability" target="_blank" rel="noopener noreferrer">StarRocks Monitor &amp; Alert Guide_Part 3: Application Availability ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：The concurrency of a single Routine Load job is determined by the minimum of the following four values: kafka_partition_num — the number of partitions in the Kafka topic desired_concurrent_number — the parallelism configured for the job alive_be_num — the number of live BE nodes max_routine_load_task_concurrent_num — an FE configuration parameter, default value is 5 | An alert is triggered when the active import transactions for a single database exceeds 900 (90 for versions prior to v3.1). | As a workaround, you can try disabling pre-loading with <code class="inline-code">skip_pk_preload = true</code> (in <code class="inline-code">be.conf</code>).</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-ea447ee7">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>5亿用户保险CDP如何打破Spark与Impala等多引擎孤岛 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="多引擎拼装的CDP像各管一摊的孤岛仓库，搬运对账拖垮成本；用统一OLAP收口存储与计算，如同建起中央调度枢纽。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-220c0ceb.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="5亿用户保险CDP如何打破Spark与Impala等多引擎孤岛" />
+  <meta property="og:description" content="多引擎拼装的CDP像各管一摊的孤岛仓库，搬运对账拖垮成本；用统一OLAP收口存储与计算，如同建起中央调度枢纽。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-220c0ceb.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"5亿用户保险CDP如何打破Spark与Impala等多引擎孤岛","description":"多引擎拼装的CDP像各管一摊的孤岛仓库，搬运对账拖垮成本；用统一OLAP收口存储与计算，如同建起中央调度枢纽。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-220c0ceb.html","inLanguage":"zh-CN","about":"大数据平台架构与成本"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-220c0ceb">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">大数据平台架构与成本</span><span class="badge">L3</span><span class="badge">Apache 开源与中文社区</span></div>
+        <h1>5亿用户保险CDP如何打破Spark与Impala等多引擎孤岛</h1>
+        <div class="summary"><strong>一句话看懂：</strong>多引擎拼装的CDP像各管一摊的孤岛仓库，搬运对账拖垮成本；用统一OLAP收口存储与计算，如同建起中央调度枢纽。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">某大型保险公司截至2023年累计服务超5亿客户、签署570亿份保单，其CDP（客户数据平台）1.0采用Spark+Impala+NebulaGraph+HBase四套组件拼装：离线用Spark跑批写入Impala算标签与圈人，同时灌入NebulaGraph计算OneID（全域用户唯一标识）；实时则由Flink计算后写入HBase供在线查询。随业务增长，离线标签、实时标签与图关系分散在不同引擎，冗余存储与跨集群搬运导致成本飙升，被迫持续扩容CDH和NebulaGraph集群，运维与算力负担失控。现需重构CDP 2.0架构以实现降本增效与秒级运营响应。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><p class="md-p">① 业务痛点与真实约束：面对5亿客户、570亿保单及超过500张源表的全域画像需求，CDP（客户数据平台）1.0的离线标签在Impala、实时标签在HBase、身份图谱在NebulaGraph，三者割裂导致同一份用户数据多份冗余存储。上层运营圈人或实时报表需要跨组件拉取拼接，数据搬运开销巨大，且CDH与图数据库集群扩容压力让平台TCO（总体拥有成本）持续恶化。<br />② 常规做法为何翻车：直觉上很多人会选择“不动底层、在应用层加联邦查询中间层”或“用定时ETL把HBase和Impala互相导数对齐”。但前者在5亿级宽表关联时网络I/O会瞬间打满；后者不仅继续放大存储冗余，还会引入小时级甚至天级的数据一致性延迟，无法满足实时与离线标签融合圈人的时效要求。<br />③ 架构破局与权衡取舍：CDP 2.0的核心取舍是“存储与计算收口”，引入Apache Doris作为统一OLAP（联机分析处理）底座，同时承担离线与实时数据的存储及计算，替代原有的Spark+Impala+HBase+NebulaGraph计算存储链路。之所以敢拿掉独立图库和KV库，是因为保险场景的OneID（全域用户唯一标识）归并本质上是按手机号、邮箱、证件号的多路注册信息大表清洗关联，在Doris内通过大表聚合关联即可完成，无需维护昂贵的独立图集群；而对外源报表则通过联邦目录直连，避免为了零星报表全量搬家。<br />④ 硬核落地与量化收益：写入侧，离线数据经Stream Load（HTTP流式微批导入）接入，30线程压测写入性能超30万upserts/秒；实时数据通过Flink-Doris-Connector（Flink直连写入器）结合Stream Load入库。对于外部异构数据源的实时报表需求，开启Multi-Catalog（多源目录联邦查询）实现跨库直查。面向100万个客群的圈选导出（通过SELECT INTO OUTFILE直出S3对象存储），耗时从原Impala的50秒大幅降至Doris的10秒，同时砍掉多套冗余集群的运维与硬件开支。</p></div></div>
+        <h2>核心得分点</h2><ul><li>识别多引擎拼装CDP的本质痛点：离线、实时与图数据割裂造成的冗余存储、跨集群搬运与双倍扩容成本</li><li>评估OneID（全域用户唯一标识）业务复杂度，在非深度多跳图遍历场景下可用OLAP大表关联替代独立图数据库</li><li>采用Apache Doris统一承接离线Stream Load与实时Flink写入，打通离在线标签同一份存储</li><li>利用Multi-Catalog（多源目录联邦查询）按需直查外部数据源，避免为实时报表引入额外数据搬运</li><li>关注可量化收益：30线程写入超30万upserts/秒，百万客群圈选耗时从Impala 50秒降至10秒</li></ul>
+        <h2>面试高频追问</h2><ol><li>如果业务后期确实出现三度以上复杂社交关系链挖掘，完全移除NebulaGraph后该如何平滑兜底？</li><li>离在线数据都汇聚到同一套Doris集群后，如何做资源组隔离以避免百亿级离线跑批拖垮在线点查SLA？</li><li>在CDP 3.0中将实时标签与离线标签融合圈人时，如何解决两者更新频率与口径不一致带来的结果抖动？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://doris.apache.org/blog/breaking-down-data-silos-with-an-apache-doris-based-cdp/" target="_blank" rel="noopener noreferrer">Apache Doris 官方：基于统一 OLAP 打破数据孤岛的 CDP 用户画像实践 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：From CDP 1.0 to CDP 2.0, the insurance company adopts Apache Doris, a unified data warehouse, to replace Spark+Impala+HBase+NebulaGraph. ... The customer grouping task that used to take 50 seconds in Impala to finish now only needs 10 seconds in Doris.</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-220c0ceb">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

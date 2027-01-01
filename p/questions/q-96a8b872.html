@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>列存大宽值读放大与重复子查询怎么破：ClickHouse Bitmap 粒度调优与三级缓存实践 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="别把巨型位图打包进默认大货箱一起搬运，拆小箱配精准索引再把算过的中间积木存起来复用。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-96a8b872.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="列存大宽值读放大与重复子查询怎么破：ClickHouse Bitmap 粒度调优与三级缓存实践" />
+  <meta property="og:description" content="别把巨型位图打包进默认大货箱一起搬运，拆小箱配精准索引再把算过的中间积木存起来复用。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-96a8b872.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"列存大宽值读放大与重复子查询怎么破：ClickHouse Bitmap 粒度调优与三级缓存实践","description":"别把巨型位图打包进默认大货箱一起搬运，拆小箱配精准索引再把算过的中间积木存起来复用。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-96a8b872.html","inLanguage":"zh-CN","about":"大数据平台架构与成本"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-96a8b872">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">大数据平台架构与成本</span><span class="badge">L3</span><span class="badge">字节跳动 / 火山引擎</span></div>
+        <h1>列存大宽值读放大与重复子查询怎么破：ClickHouse Bitmap 粒度调优与三级缓存实践</h1>
+        <div class="summary"><strong>一句话看懂：</strong>别把巨型位图打包进默认大货箱一起搬运，拆小箱配精准索引再把算过的中间积木存起来复用。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">字节跳动广告 DMP 在完成 Bitmap64 改造后，线上仍面临两重成本与稳定性压力：一是单个 Bitmap 值体积庞大，高频随机点查引发剧烈的磁盘读放大且默认多线程调度难以隔离大查询；二是广告主常对同一核心人群叠加头条、抖音等不同分端条件做对比统计，导致大量公共子集合被重复计算、集群 QPS 居高不下。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><p class="md-p">① 业务痛在哪与真实约束：在人群预估上线 Bitmap64 后，广告主常在同一个核心受众条件上，连续拆分查询其在头条、抖音等不同客户端的覆盖人数。随着在线并发与标签体量持续增长，平台不仅要兜住 5 秒（预估）与 20 秒（画像）的响应红线，还必须压降单次查询的磁盘 I/O 与集群 CPU/内存成本，防止个别大查询拖垮全盘稳定性。</p><p class="md-p">② 直觉常规做法为什么会翻车：按常规思路直接沿用 ClickHouse 默认列存与执行机制会连续踩中三个坑：第一，ClickHouse 默认每 8192 行为一个压缩块，普通标量列这样省空间，但每个 <code class="inline-code">Bitmap64</code> 字段本身非常庞大，读取一个标签会连带拉出整块上万行无关位图，形成严重读放大；第二，主键只有稀疏索引，难以精准锁定目标标签所在的块；第三，默认多线程读取采取“谁空闲谁抢新数据”机制且高负载下会缩减线程数，无法把分片计算严格隔离到线程粒度，大查询极易抢占公共资源。此外，分端拆分对比反复重算相同的公共基础人群，白白倍增集群 QPS（每秒查询率）。</p><p class="md-p">③ 架构破局与权衡取舍：团队围绕“读取粒度、调度模型、三级缓存”展开体系化降本增效。在存储读取层，将块大小从 8192 行调小到实测最优的 128 行——这里做了明确权衡：块越小读放大越低，但过细会导致 <code class="inline-code">mark</code> 文件（列存数据块索引标记）暴涨而拖慢定位，128 行是二者的最佳实践平衡点；同时叠加二级索引精确定位，并定期合并增量历史标签减少碎片读取。在执行调度层，重构读取路径，引入 <code class="inline-code">ParallelBitMapProcessor</code>（固定分片并行位图执行器），令数据切分后的独立 UID 区间与输入流一一绑定，线程池逐流消费完再领下一个，确保多核满载且查询资源可控。在缓存层，遵循二八原则落三层防护：内存读缓存、占用极小的结果缓存（仅存表达式字符串与 64 位计数结果），以及通过 <code class="inline-code">multiCount</code>（公共子表达式复用函数）用 <code class="inline-code">_1</code> 占位符让单次请求一次性输出多端统计，复用公共交集结果。</p><p class="md-p">④ 硬核落地与量化收益：上述优化上线后，彻底消除了此前动辄超过 20 秒的极端长尾慢查询，绝大部分线上预估请求稳定落在 5 秒以内；在叠加上 <code class="inline-code">multiCount</code> 中间结果缓存后，直接把集群整体 QPS 压降了 4 倍以上，大幅节约了线上计算集群与内存资源成本。</p></div></div>
+        <h2>核心得分点</h2><ul><li>将列存默认 8192 行块粒度调优至 128 行并辅以二级索引和定期合并，权衡缩减读放大与控制 mark 索引文件体积。</li><li>改造 ClickHouse 抢占式多线程读取模型，通过 ParallelBitMapProcessor 将独立分片与固定输入流一一绑定以控制并发资源。</li><li>基于二八原则建设“读缓存 + multiCount 公共中间态复用 + 极简结果缓存”三级体系，直接将整体 QPS 压降 4 倍以上。</li><li>区分全量投放与预估场景，通过扩展返回 Array 的专用 UDF 与细粒度控流，实现平台成本与 SLA 的双重守门。</li></ul>
+        <h2>面试高频追问</h2><ol><li>当单行 Bitmap 粒度从 8192 下调至 128 后，如果面对海量高频更新的小标签分片，如何权衡 mark 文件膨胀与定期合并的开销？</li><li>multiCount 函数当前依赖业务侧用 _1 显式引用公共子表达式，如果要演进为引擎自动提取公共子项的智能缓存，架构上需要哪些改造？</li><li>在引入固定分片绑定的 ParallelBitMapProcessor 后，面对个别热点分片数据倾斜该如何平衡多核利用率？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://developer.volcengine.com/articles/7316455520222674970" target="_blank" rel="noopener noreferrer">字节跳动：ClickHouse 在广告 DMP 与 CDP 人群圈选中的优化实践 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：调整块的大小，把默认的 8192 行改成了 128，这个是我们实际测试中在我们场景的最佳实践……当我们通过 multiCount 缓存中间结果后，直接把 QPS 下降了 4 倍以上。</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-96a8b872">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

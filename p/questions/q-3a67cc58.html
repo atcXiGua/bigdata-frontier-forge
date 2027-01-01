@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>如何用 OLAP 内置倒排索引替换 Elasticsearch，解决百亿级日志写入瓶颈与三份存储冗余 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="日志检索就像在百亿书页里找关键词，别再印三份书建目录，直接在列存大库里嵌一本精简索引目录，省八成空间还快两倍。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-3a67cc58.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="如何用 OLAP 内置倒排索引替换 Elasticsearch，解决百亿级日志写入瓶颈与三份存储冗余" />
+  <meta property="og:description" content="日志检索就像在百亿书页里找关键词，别再印三份书建目录，直接在列存大库里嵌一本精简索引目录，省八成空间还快两倍。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-3a67cc58.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"如何用 OLAP 内置倒排索引替换 Elasticsearch，解决百亿级日志写入瓶颈与三份存储冗余","description":"日志检索就像在百亿书页里找关键词，别再印三份书建目录，直接在列存大库里嵌一本精简索引目录，省八成空间还快两倍。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-3a67cc58.html","inLanguage":"zh-CN","about":"OLAP 引擎与查询加速"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-3a67cc58">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">OLAP 引擎与查询加速</span><span class="badge">L2</span><span class="badge">Apache 开源与中文社区</span></div>
+        <h1>如何用 OLAP 内置倒排索引替换 Elasticsearch，解决百亿级日志写入瓶颈与三份存储冗余</h1>
+        <div class="summary"><strong>一句话看懂：</strong>日志检索就像在百亿书页里找关键词，别再印三份书建目录，直接在列存大库里嵌一本精简索引目录，省八成空间还快两倍。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">某公司每天产生百亿级用户操作日志与服务器/数据库/网络运维日志，历史累积已达 PB 级。故障排查要求日志实时写入并毫秒至秒级命中关键词，同时业务还需要按时间窗口做聚合趋势分析。当前 Elasticsearch 集群在写入高峰吞吐吃紧，且原始数据、倒排索引与列存副本三份存储导致资源成本居高不下；若换用无索引轻量方案，查询延迟又无法满足排障要求。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><p class="md-p">① <strong>业务痛在哪与真实约束</strong>：企业业务活动日志与运维日志通常日增百亿条、历史累积达 PB 级。这类数据兼具“写入流量狂飙、冷数据占空间大、故障排障需实时定位且兼顾时间窗口聚合分析”三重约束，要求底座同时做到高吞吐实时写入、低成本存储与秒级全文检索。<br />② <strong>直觉常规做法为什么会翻车</strong>：常规有三条路，但都存在明显短板。第一条路是直接上 Elasticsearch，其底层的 <code class="inline-code">Lucene（Java开源全文检索引擎）</code> 采用行式存储且分词、字典排序极其消耗 CPU 与内存，同时必须保存原始数据、倒排索引与列存加速副本，形成“三份存储冗余”，导致写入吞吐低、机器成本极高；第二条路是改用无倒排索引的 <code class="inline-code">Grafana Loki（轻量无索引日志方案）</code>，虽然写快存省，但查询延迟高成为一线排障最大痛点；第三条路是在分析库外挂索引系统做双写，索引建完删原文、查出 ID 再回数据库捞数据，不仅双写容易不一致、大结果集跨系统交互慢，维护两套集群的运维成本也居高不下。<br />③ <strong>架构破局与权衡取舍</strong>：破局关键在于用“OLAP 引擎内置非侵入式倒排索引”替代外挂双系统，并按日志场景做结构减法。首先，在写入 <code class="inline-code">Segment（列存数据段文件）</code> 时同步伴生按 <code class="inline-code">Segment ID + Index ID</code> 命名的独立倒排索引文件，数据行号 <code class="inline-code">RowID</code> 与索引文档号 <code class="inline-code">DocID</code> 严格对应，实现索引与主数据分离、互不干扰；查询时先检索索引获得 <code class="inline-code">DocID</code> 列表并转为 <code class="inline-code">RowID Bitmap（行号位图精准过滤）</code>，只读取命中的目标行。其次，由于日志排查看重精准匹配而非搜索相关性排名，架构上主动舍弃复杂检索特性：丢弃正排索引文件与 <code class="inline-code">Norm 文件（字段长度归一化权重文件）</code>，简化相关性打分与排序逻辑，同时禁止多线程并发写同一索引以消除锁竞争。<br />④ <strong>硬核落地与量化收益</strong>：在 Apache Doris 2.0.0 中，存储与倒排索引全链路采用 C++ 实现与 <code class="inline-code">向量化（单指令批量处理数据）</code>，彻底消除 <code class="inline-code">JVM GC（Java垃圾回收停顿）</code> 开销，单核索引写入达 20MB/s（为 Elasticsearch 5MB/s 的 4 倍）；不同列索引相互隔离并按列存组织，结合 <code class="inline-code">Zstandard（高压缩比无损压缩算法）</code> 实现 5:1~10:1 压缩比（比 GZIP 再省 50% 空间）；对数值与时间列采用 <code class="inline-code">BKD 树（数值区间多维索引树）</code> 支撑高效范围检索，并对低基数场景优化解压及在高命中率时通过 <code class="inline-code">Pre-fetching（高命中跳过索引直接过滤）</code> 绕开索引开销。实战建表时通过 <code class="inline-code">INDEX idx_comment (comment) USING INVERTED PROPERTIES(&quot;parser&quot; = &quot;english&quot;)</code> 声明索引（存量表可用 <code class="inline-code">ADD INDEX</code> 仅读单列快速追加），查询以 <code class="inline-code">MATCH_ALL（全词匹配检索算子）</code> 替代 <code class="inline-code">LIKE &#x27;%...%&#x27;</code>。在 100 万条 Hacker News 评论测试中，<code class="inline-code">MATCH_ALL</code> 耗时从 <code class="inline-code">LIKE</code> 的 0.13 秒降至 0.01 秒（约 1/10）；在 <code class="inline-code">ES Rally（ES官方压测基准工具）</code> 32GB/2.47 亿行 HTTP 日志（3 台 16C 64G 云主机）实测中，Doris 写入达 550 MB/s（ES 的 4.2 倍）、压缩比 10:1、存储仅为 ES 的 20%、查询响应耗时仅为 ES 的 43%，综合性价比提升 10 倍；在 6.7GB Hacker News 关键词测试（1 台 16C 64G）中，三条检索比 ClickHouse v23.1 实验性倒排索引分别快 4.7 倍、12 倍和 18.5 倍。</p></div></div>
+        <h2>核心得分点</h2><ul><li>明确业务真实需求边界：日志排查需要高吞吐写入、高压缩存储与关键词精确定位，而非复杂相关性打分，以此依据裁剪正排与 Norm 文件。</li><li>优先采用内置非侵入式索引而非外挂双写：通过 Segment 伴生索引文件与 RowID Bitmap 过滤，消除双写不一致与跨系统回查延迟。</li><li>利用列存、C++ 向量化与 Zstandard 压缩打破三份存储魔咒：将单核写入提升至 20MB/s 且实现 5:1~10:1 压缩比。</li><li>按列类型选用差异化索引并设置退化阈值：文本列用倒排索引，数值时间列用 BKD 树，高命中率时通过预取跳过索引直接过滤。</li></ul>
+        <h2>面试高频追问</h2><ol><li>如果某个关键词在查询窗口内的命中率非常高，倒排索引反而会拖慢查询吗，底层如何规避？</li><li>对已上线的大规模存量日志表追加倒排索引时，为什么说比传统二级索引更快，会扫描全表所有列吗？</li><li>从 Elasticsearch 迁移到内置倒排索引的 OLAP 引擎时，哪些检索语义需要提前做兼容评估或让步？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://doris.apache.org/blog/Building-A-Log-Analytics-Solution-10-Times-More-Cost-Effective-Than-Elasticsearch/" target="_blank" rel="noopener noreferrer">Building a log analytics solution 10 times more cost-effective than Elasticsearch - Apache Doris ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：We have introduced inverted indexes in Apache Doris 2.0.0 and further optimized it to realize two times faster log query performance than Elasticsearch with 1/5 of the storage space it uses. Both factors combined, it is a 10 times better solution. ... Results of Apache Doris: Writing Speed: 550 MB/s, 4.2 times that of Elasticsearch; Compression Ratio: 10:1; Storage Usage: 20% that of Elasticsearch; Response Time: 43% that of Elasticsearch.</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-3a67cc58">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

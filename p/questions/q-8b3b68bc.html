@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>微信日增万亿级记录的 Iceberg + COS + StarRocks 湖仓一体架构，如何做到冷热数据自动 Union 且存储降本 65%？ | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="微信把传统 Hadoop + 多套数仓收敛为 COS + Apache Iceberg 统一底仓 + StarRocks 实时/联邦引擎，热数据毫秒入仓、冷数据下沉入湖、查询透明合并。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-8b3b68bc.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="微信日增万亿级记录的 Iceberg + COS + StarRocks 湖仓一体架构，如何做到冷热数据自动 Union 且存储降本 65%？" />
+  <meta property="og:description" content="微信把传统 Hadoop + 多套数仓收敛为 COS + Apache Iceberg 统一底仓 + StarRocks 实时/联邦引擎，热数据毫秒入仓、冷数据下沉入湖、查询透明合并。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-8b3b68bc.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"微信日增万亿级记录的 Iceberg + COS + StarRocks 湖仓一体架构，如何做到冷热数据自动 Union 且存储降本 65%？","description":"微信把传统 Hadoop + 多套数仓收敛为 COS + Apache Iceberg 统一底仓 + StarRocks 实时/联邦引擎，热数据毫秒入仓、冷数据下沉入湖、查询透明合并。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-8b3b68bc.html","inLanguage":"zh-CN","about":"湖仓一体架构"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-8b3b68bc">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">湖仓一体架构</span><span class="badge">L2</span><span class="badge">腾讯大数据</span></div>
+        <h1>微信日增万亿级记录的 Iceberg + COS + StarRocks 湖仓一体架构，如何做到冷热数据自动 Union 且存储降本 65%？</h1>
+        <div class="summary"><strong>一句话看懂：</strong>微信把传统 Hadoop + 多套数仓收敛为 COS + Apache Iceberg 统一底仓 + StarRocks 实时/联邦引擎，热数据毫秒入仓、冷数据下沉入湖、查询透明合并。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">微信视频号直播、微信读书、公众号等业务单表日增万亿级记录、单次查询常扫超 10 亿行且涉及 50+ 维度和 100+ 指标，旧架构维护了 Hadoop 湖和多套独立数仓，数据多份拷贝、API 割裂、运维不堪重负。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><p class="md-p">微信团队用 <strong>Apache Iceberg（Parquet on 腾讯云 COS）+ Spark 批处理 + StarRocks 低延迟查询引擎</strong> 打造了统一湖仓架构，核心亮点在于<strong>分场景双链路入湖与冷热透明联邦</strong>：</p><ol class="md-list md-ol"><li><strong>全量统一开放底仓（Single Source of Truth）</strong>：所有历史与分析底座统一以开放 Parquet + Apache Iceberg 格式落腾讯云 COS 对象存储，彻底淘汰多套封闭数仓间的冗余拷贝；</li><li><strong>按延迟 SLA 分两条标准化链路</strong>：<ul class="md-list md-ul"><li><strong>秒级实时链路（Seconds–2 min）</strong>：热数据先实时写入 StarRocks 内表支撑亚秒级明细与预聚合查询，冷数据周期性自动下沉至 Iceberg 数据湖，查询层透明自动 Union 冷热两份数据；</li><li><strong>准实时链路（5–10 min）</strong>：原始数据直接落 Apache Iceberg，再通过 StarRocks 异步物化视图完成清洗与预聚合，免去额外批导入链路；</li></ul></li><li><strong>量化生产收益（以微信直播为例）</strong>：数据工程师需维护的链路任务数直接<strong>减半（-50%）</strong>，存储成本下降 <strong>65% 以上</strong>，离线任务开发与产出周期缩短 <strong>2 小时</strong>，核心看板 P90 稳定控制在亚秒至秒级。</li></ol></div></div>
+        <h2>核心得分点</h2><ul><li>剖析微信旧架构痛点：多套流批数仓并存导致多份拷贝、运维任务爆炸与口径割裂</li><li>拆解新架构双路径：秒级热表+冷数据下沉自动 Union vs 准实时直写 Iceberg+异步物化视图</li><li>给出落地量化收益：运维任务减半、存储成本降 65%+、离线开发周期缩短 2 小时</li><li>强调 Parquet on COS + Iceberg 开放格式作为单一事实源的治理价值</li></ul>
+        <h2>面试高频追问</h2><ol><li>热表数据周期性下沉到 Iceberg 并执行冷热自动 Union 时，如何防止边界时间窗口出现重复行或丢行？</li><li>准实时链路直接用 StarRocks 异步物化视图替代部分离线 Spark ETL，在什么数据规模和复杂度下不适用？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://www.starrocks.io/blog/how-wechats-data-lakehouse-architecture-enhances-efficiency-for-trillions-of-daily-records/index.html" target="_blank" rel="noopener noreferrer">微信（WeChat）× StarRocks 官方实践：日增万亿级 Iceberg + COS 湖仓一体架构演进 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：For real-time ingestion, data is first ingested into a warehouse in real-time then cold data is sunk into Iceberg with automatic cold-hot union; in WeChat livestreaming this halved engineering tasks and reduced storage costs by over 65%.</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-8b3b68bc">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

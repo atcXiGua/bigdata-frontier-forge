@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>凌晨核心数仓任务明明显示执行成功，早上老板看看板却发现核心营收暴跌 40%——如何构建全链路数据质量（DQC）与字段级血缘防线？ | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="任务全绿但营收腰斩最致命，必须在写表前后加数据质量波动卡点，配合字段级血缘第一时间拦截脏数并定位上游变更源头。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-bd-gov-lineage-dqc-l2.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="凌晨核心数仓任务明明显示执行成功，早上老板看看板却发现核心营收暴跌 40%——如何构建全链路数据质量（DQC）与字段级血缘防线？" />
+  <meta property="og:description" content="任务全绿但营收腰斩最致命，必须在写表前后加数据质量波动卡点，配合字段级血缘第一时间拦截脏数并定位上游变更源头。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-bd-gov-lineage-dqc-l2.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"凌晨核心数仓任务明明显示执行成功，早上老板看看板却发现核心营收暴跌 40%——如何构建全链路数据质量（DQC）与字段级血缘防线？","description":"任务全绿但营收腰斩最致命，必须在写表前后加数据质量波动卡点，配合字段级血缘第一时间拦截脏数并定位上游变更源头。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-bd-gov-lineage-dqc-l2.html","inLanguage":"zh-CN","about":"数据治理与资产安全"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-bd-gov-lineage-dqc-l2">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">数据治理与资产安全</span><span class="badge">L2</span><span class="badge">美团技术团队</span></div>
+        <h1>凌晨核心数仓任务明明显示执行成功，早上老板看看板却发现核心营收暴跌 40%——如何构建全链路数据质量（DQC）与字段级血缘防线？</h1>
+        <div class="summary"><strong>一句话看懂：</strong>任务全绿但营收腰斩最致命，必须在写表前后加数据质量波动卡点，配合字段级血缘第一时间拦截脏数并定位上游变更源头。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">上游业务系统昨晚发版把支付渠道枚举值从 WECHAT 改成 WX_PAY，凌晨所有 Spark 离线任务均正常跑完无任何报错，但 DWD 层 WHERE channel = &#x27;WECHAT&#x27; 悄悄滤掉了 40% 订单，直到上午 9 点高管打开经营日报才爆发 P1 数据事故。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><p class="md-p">杜绝「任务全绿但数据静默错误」必须建设「事前变更拦截 + 事中 DQC 阻断 + 事后血缘秒级定位」三位一体防线：1）事中 DQC 数据质量卡点（强弱规则分级）：在 ODS 贴源层和核心 DWD/DWS 产出后自动运行稽核——强规则（红线，触发立即阻断下游调度不向外发布脏数据）包括主键唯一性、空值率阈值、核心金额与业务源库对账一致、枚举值域合法性校验；弱规则（黄线，告警并通知值班）包括日环比/周同比波动（如订单量突降 &gt;20%）、分区行数异常；2）全链路字段级血缘（Column-Level Lineage）：通过解析 Spark/Hive/Flink SQL AST 与调度元数据（如 OpenLineage/DataHub/Atlas），自动构建上游业务表.字段 → ODS → DWD → DWS → ADS → BI 看板的精准映射；3）事前与事后闭环：事前将血缘接入业务发版与 DDL 变更评审，上游改枚举或删字段前自动通知全部下游数仓 Owner；事后一旦看板数据异常，从指标一键向上回溯字段血缘，5 分钟内定位是哪一层哪条过滤逻辑导致行数骤降，并结合调度一键重跑受影响子图。</p></div></div>
+        <h2>核心得分点</h2><ul><li>厘清「调度成功 ≠ 数据正确」，区分强阻断（防脏数据扩散）与弱告警（波动预警）两类 DQC 规则</li><li>针对枚举值变更、主键重复、空值突增与跨层总账对账设计具体可落地的核验指标</li><li>说明字段级血缘相对表级血缘的价值：精准识别具体哪条 SQL 的 WHERE/CASE WHEN 受到上游变更波及</li><li>打通「上游 DDL 变更事前通知 + 事后一键影响面回溯与子图重跑」的完整工程闭环</li></ul>
+        <h2>面试高频追问</h2><ol><li>如果给数千张表都配严苛的 DQC 强阻断，容易导致频繁误报拖垮早报 SLA，如何给数据资产做分级保障（P0/P1/P2）？</li><li>Spark/Flink 中包含自定义 UDF 或动态 SQL 拼接时，静态 SQL AST 解析提取字段血缘往往会断链，大厂一般怎么补齐？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://tech.meituan.com/2021/04/15/Data-Governance-in-meituan-jiulv.html" target="_blank" rel="noopener noreferrer">美团技术团队：美团酒旅数据治理实践 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：任务退出码为 0 仅代表语法执行成功，不代表数据内容正确；生产级防线必须在核心节点嵌入强弱阻断 DQC 稽核规则，并依托字段级血缘实现上游变更影响预警与分钟级根因回溯。</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-bd-gov-lineage-dqc-l2">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

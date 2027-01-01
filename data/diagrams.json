@@ -1,0 +1,1882 @@
+[
+  {
+    "date": "",
+    "edges": [
+      {
+        "d": "M206 91 L254 91",
+        "id": "e-1",
+        "pill": {
+          "text": "清洗建模",
+          "w": 74,
+          "x": 193,
+          "y": 68
+        }
+      },
+      {
+        "d": "M434 91 L476 91",
+        "id": "e-2",
+        "pill": {
+          "text": "轻度聚合",
+          "w": 74,
+          "x": 418,
+          "y": 68
+        }
+      },
+      {
+        "d": "M561 128 L561 234",
+        "id": "e-3",
+        "pill": {
+          "text": "服务推送",
+          "w": 74,
+          "x": 561,
+          "y": 171
+        }
+      },
+      {
+        "d": "M344 128 L270 224",
+        "id": "e-4",
+        "pill": {
+          "text": "DQC 强阻断",
+          "w": 116,
+          "x": 212,
+          "y": 165
+        }
+      },
+      {
+        "d": "M398 272 L476 272",
+        "id": "e-5",
+        "pill": {
+          "text": "口径对齐",
+          "w": 74,
+          "x": 400,
+          "y": 247
+        }
+      }
+    ],
+    "id": "d-domestic-dw-layers",
+    "level": "L1",
+    "lifecycle": "active",
+    "nodes": [
+      {
+        "badge": "第 1 层 · 贴源层",
+        "example": "美团/阿里规范要求 ODS 仅做格式转换与压缩（Parquet/ORC + ZSTD），不掺杂业务过滤逻辑。",
+        "h": 74,
+        "id": "n-ods",
+        "label": "ODS · 贴源原始层",
+        "redline": "红线：禁止 ADS/BI 跨层直连 ODS 写业务逻辑，防止上游改字段引发大面积故障。",
+        "rx": 18,
+        "sub": "原样留档 · 隔离业务变更",
+        "summary": "通过 CDC/Sqoop/DataX 原样同步业务库与埋点日志，保留原始历史分区供故障重算，严禁报表层直接消费。",
+        "title": "ODS（Operational Data Store）",
+        "w": 170,
+        "x": 36,
+        "y": 54
+      },
+      {
+        "badge": "第 2 层 · 事实与维度",
+        "example": "订单明细表在此统一剔除测试单并挂载 DQC 主键唯一性与总账对账强阻断。",
+        "h": 74,
+        "id": "n-dwd",
+        "label": "DWD / DIM · 明细维表",
+        "redline": "红线：DIM 维表必须强校验主键唯一，杜绝下游 Left Join 发散翻倍。",
+        "rx": 18,
+        "sub": "清洗去重 · 拉链表 · 唯一事实",
+        "summary": "完成脏数据清洗、空值标准化、枚举校验与常用维度退化，按 Kimball 维度建模沉淀唯一可信原子事实与缓慢变化维拉链表。",
+        "title": "DWD（明细事实层）与 DIM（公共维度层）",
+        "w": 180,
+        "x": 254,
+        "y": 54
+      },
+      {
+        "badge": "第 3 层 · 公共宽表",
+        "example": "一个用户交易主题日汇总表即可同时支撑推荐、风控、增长与经营 4 个业务线。",
+        "h": 74,
+        "id": "n-dws",
+        "label": "DWS · 公共汇总层",
+        "redline": "红线：杜绝烟囱式建表，新增汇总表先查指标字典复用已有公共宽表。",
+        "rx": 18,
+        "sub": "按主题域轻度聚合 · 复算降本",
+        "summary": "按用户、门店、商品等分析实体沉淀日/周/月轻度汇总指标，将 80% 高频公共计算收敛到中间层。",
+        "title": "DWS（Data Warehouse Summary）",
+        "w": 170,
+        "x": 476,
+        "y": 54
+      },
+      {
+        "badge": "第 4 层 · 应用交付",
+        "example": "运营早报 ADS 表写入 Doris 异步物化视图，实现千级 QPS 亚秒响应。",
+        "h": 76,
+        "id": "n-ads",
+        "label": "ADS · 应用服务层",
+        "redline": "红线：ADS 只做轻量化展示裁剪，严禁在 ADS 里私自重算核心财务口径。",
+        "rx": 18,
+        "sub": "看板/画像/Doris 输出",
+        "summary": "面向高管看板、BI 自助分析与业务推送做极简字段裁剪，按需同步至 Doris/StarRocks/Redis 提供高并发查询。",
+        "title": "ADS（Application Data Service）",
+        "w": 170,
+        "x": 476,
+        "y": 234
+      },
+      {
+        "badge": "横切底座 · 数据治理",
+        "example": "上游改枚举或主键异常时，DQC 立即阻断下游调度并按血缘图精准定位受影响看板。",
+        "h": 92,
+        "id": "n-gov",
+        "kind": "engine",
+        "label": "OneData 指标 · DQC 卡点 · 字段血缘",
+        "redline": "红线：强阻断只给确定性不变量（主键唯一/跨层对账），波动类规则走 WARN 告警。",
+        "rx": 22,
+        "sub": "口径唯一 · 强弱阻断 · 变更事前通知",
+        "sub2": "贯穿 ODS → DWD → DWS → ADS 全链路",
+        "summary": "通过原子/派生指标字典统一业务口径，在核心产点挂载强阻断 DQC，并依托 SQL AST 解析字段级血缘实现变更事前预警与秒级归因。",
+        "title": "全链路质量与指标治理底座",
+        "w": 330,
+        "x": 68,
+        "y": 224
+      }
+    ],
+    "source_title": "美团技术团队：数据治理一体化实践之体系化建模",
+    "source_url": "https://tech.meituan.com/2022/02/24/Systematic-Modeling-Of-Data-Development-And-Governance-Integration-Practice.html",
+    "stages": [
+      {
+        "active_edges": [],
+        "active_nodes": [
+          "n-ods"
+        ],
+        "case_study": "美团/阿里规范要求 ODS 保持原样并统一转 Parquet + ZSTD，故障可随时回溯重算。",
+        "desc": "业务库与日志原样落盘，严守贴源边界，隔离业务变更冲击。",
+        "engineering_point": "业务库与日志原样落盘，严守贴源边界，隔离业务变更冲击。",
+        "title": "1. ODS 贴源留档"
+      },
+      {
+        "active_edges": [
+          "e-1"
+        ],
+        "active_nodes": [
+          "n-ods",
+          "n-dwd"
+        ],
+        "case_study": "核心订单明细在 DWD 清洗去重并退化城市/类目维表，消灭下游重复 Join。",
+        "desc": "完成清洗去重、枚举规范与拉链表建模，沉淀唯一可信原子事实。",
+        "engineering_point": "完成清洗去重、枚举规范与拉链表建模，沉淀唯一可信原子事实。",
+        "title": "2. DWD/DIM 维度建模"
+      },
+      {
+        "active_edges": [
+          "e-4"
+        ],
+        "active_nodes": [
+          "n-dwd",
+          "n-gov"
+        ],
+        "case_study": "核心财务金额表产出后强制比对 ODS 总账（误差 < 0.1%），拦截上游枚举变更静默丢数。",
+        "desc": "在核心事实层执行主键唯一性与跨层总账对账，防止脏数据向下游扩散。",
+        "engineering_point": "在核心事实层执行主键唯一性与跨层总账对账，防止脏数据向下游扩散。",
+        "title": "3. DQC 质量与血缘卡点"
+      },
+      {
+        "active_edges": [
+          "e-2"
+        ],
+        "active_nodes": [
+          "n-dwd",
+          "n-dws"
+        ],
+        "case_study": "用户交易主题 DWS 宽表同时复用给推荐、风控、增长与经营 4 个业务团队，算力降本 50%+。",
+        "desc": "按核心业务实体沉淀轻度汇总宽表，收敛 80% 重复计算成本。",
+        "engineering_point": "按核心业务实体沉淀轻度汇总宽表，收敛 80% 重复计算成本。",
+        "title": "4. DWS 公共主题汇总"
+      },
+      {
+        "active_edges": [
+          "e-3",
+          "e-5"
+        ],
+        "active_nodes": [
+          "n-dws",
+          "n-ads",
+          "n-gov"
+        ],
+        "case_study": "运营早报直接消费 ADS 与 Doris 物化视图，全公司对同一 GMV 指标只有唯一口径。",
+        "desc": "按统一指标字典输出至 Doris/看板，实现口径唯一与亚秒级服务。",
+        "engineering_point": "按统一指标字典输出至 Doris/看板，实现口径唯一与亚秒级服务。",
+        "title": "5. ADS 与 OneData 交付"
+      }
+    ],
+    "sub_tags": [
+      "维度建模与数仓分层",
+      "数据血缘、质量与 DQC",
+      "指标体系与 OneData 治理"
+    ],
+    "subtitle": "L1 公开图解：点击任意节点查看 ODS → DWD/DIM → DWS → ADS 各层职责、红线与 DQC 质量防线",
+    "title": "国内大厂离线数仓四层分层与 OneData 治理链路",
+    "topic": "离线数仓建模与调优",
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "viewBox": "0 0 680 390",
+    "week_key": "2026-W53"
+  },
+  {
+    "date": "",
+    "edges": [
+      {
+        "d": "M200 97 L244 97",
+        "id": "pe-1",
+        "pill": {
+          "text": "实时流",
+          "w": 60,
+          "x": 192,
+          "y": 73
+        }
+      },
+      {
+        "d": "M430 97 L472 97",
+        "id": "pe-2",
+        "pill": {
+          "text": "原子提交",
+          "w": 74,
+          "x": 414,
+          "y": 73
+        }
+      },
+      {
+        "d": "M370 236 L510 140",
+        "id": "pe-3",
+        "pill": {
+          "text": "异步压缩",
+          "w": 74,
+          "x": 378,
+          "y": 171
+        }
+      },
+      {
+        "d": "M560 140 L560 236",
+        "id": "pe-4",
+        "pill": {
+          "text": "联邦加速",
+          "w": 74,
+          "x": 561,
+          "y": 179
+        }
+      }
+    ],
+    "id": "d-flink-lakehouse-paimon",
+    "level": "L3",
+    "lifecycle": "active",
+    "nodes": [
+      {
+        "badge": "数据接入层",
+        "example": "支持断点续传与 Schema 变更自动演进，替代老式每日全量 T+1 抽数。",
+        "h": 74,
+        "id": "p-cdc",
+        "label": "CDC / Kafka 接入",
+        "redline": "红线：避免直接让几十个下游 Flink 作业直连同一张主库，统一走 Kafka 或湖仓复用。",
+        "rx": 18,
+        "sub": "Binlog 全增量一体捕获",
+        "summary": "通过 Flink CDC 捕获业务库全量快照与实时 Binlog 变更，大流量核心表经 Kafka 削峰保底。",
+        "title": "MySQL/TiDB CDC 与 Kafka 削峰",
+        "w": 168,
+        "x": 32,
+        "y": 60
+      },
+      {
+        "badge": "实时计算层",
+        "example": "大促流量翻 6 倍时 Checkpoint 耗时稳控在 10 秒内，不再被合并阻塞。",
+        "h": 74,
+        "id": "p-flink",
+        "label": "Flink 写入 (write-only)",
+        "redline": "红线：务必配置合理 State TTL 与 Unaligned CP 兜底，防止反压拖垮快照。",
+        "rx": 18,
+        "sub": "RocksDB 增量 CP · 极速入湖",
+        "summary": "关闭内联压缩（write-only=true），专注高效清洗与写入 L0 层 Parquet 文件，配合增量 Checkpoint 保证端到端 Exactly-Once。",
+        "title": "Flink 读写分离实时写入节点",
+        "w": 186,
+        "x": 244,
+        "y": 60
+      },
+      {
+        "badge": "统一湖仓层",
+        "example": "用 Paimon DWD/DWS 替代中间层多份 Kafka 与 Hive 冗余拷贝，综合降本 40%。",
+        "h": 86,
+        "id": "p-paimon",
+        "kind": "engine",
+        "label": "Apache Paimon 湖仓",
+        "redline": "红线：必须配置 snapshot.time-retained 与孤儿文件定时清理，防存储膨胀。",
+        "rx": 18,
+        "sub": "LSM 主键表 · Deletion Vector",
+        "sub2": "一份数据 · 流批复用",
+        "summary": "在低成本对象存储上以 LSM-Tree 支撑高频 Upsert，开启 Deletion Vector 兼顾高写入吞吐与极速读性能，同时支持 Flink 增量流读与批读。",
+        "title": "Paimon 湖仓存储与元数据层",
+        "w": 176,
+        "x": 472,
+        "y": 54
+      },
+      {
+        "badge": "异步维护引擎",
+        "example": "夜间利用潮汐低谷算力执行全量深度压缩，白天专注热点分区增量合并。",
+        "h": 82,
+        "id": "p-comp",
+        "label": "Dedicated Compaction",
+        "redline": "红线：严禁在高频大表写入作业内联跑 Full Compaction。",
+        "rx": 20,
+        "sub": "独立异步文件合并 · 防小文件雪崩",
+        "summary": "与写入作业物理隔离，独立按优先级将 L0 碎文件合并为 128~256MB 有序大文件并维护删除向量。",
+        "title": "独立 Compaction 压缩服务",
+        "w": 220,
+        "x": 210,
+        "y": 236
+      },
+      {
+        "badge": "极速分析层",
+        "example": "运营看板无需等待 T+1，分钟级看到最新口径对齐的经营指标。",
+        "h": 82,
+        "id": "p-olap",
+        "label": "Doris / StarRocks",
+        "redline": "红线：写入内表严禁逐条直写，统一攒批防 -235 版本爆炸。",
+        "rx": 18,
+        "sub": "湖仓联邦 + 物化视图加速",
+        "summary": "通过 Catalog 直接联邦查询 Paimon 温冷数据，热数据与固定报表叠加异步物化视图透明改写，提供亚秒级 BI 体验。",
+        "title": "OLAP 湖仓联邦与高并发服务",
+        "w": 176,
+        "x": 472,
+        "y": 236
+      }
+    ],
+    "source_title": "Apache Paimon 官方文档：Basic Concepts（流批一体湖仓架构）",
+    "source_url": "https://paimon.apache.org/docs/master/concepts/basic-concepts/",
+    "stages": [
+      {
+        "active_edges": [],
+        "active_nodes": [
+          "p-cdc"
+        ],
+        "case_study": "300 张核心 MySQL 业务表通过 Flink CDC 实时捕获 Binlog，替代传统每日 T+1 全量抽数。",
+        "desc": "全增量一体捕获业务库变更，经 Kafka 平滑削峰。",
+        "engineering_point": "全增量一体捕获业务库变更，经 Kafka 平滑削峰。",
+        "title": "1. CDC 实时捕获与削峰"
+      },
+      {
+        "active_edges": [
+          "pe-1",
+          "pe-2"
+        ],
+        "active_nodes": [
+          "p-cdc",
+          "p-flink",
+          "p-paimon"
+        ],
+        "case_study": "大促流量暴涨 6 倍时，write-only 模式将写入作业 Checkpoint 稳控在 10 秒以内。",
+        "desc": "剥离内联压缩负担，稳定完成增量 Checkpoint 与原子提交。",
+        "engineering_point": "剥离内联压缩负担，稳定完成增量 Checkpoint 与原子提交。",
+        "title": "2. Flink write-only 极速入湖"
+      },
+      {
+        "active_edges": [
+          "pe-3"
+        ],
+        "active_nodes": [
+          "p-comp",
+          "p-paimon"
+        ],
+        "case_study": "独立 Dedicated Compaction 异步合并 L0 碎文件并维护 Deletion Vector，消除写入抖动。",
+        "desc": "独立引擎异步归并小文件并生成 Deletion Vector，彻底解耦读写冲突。",
+        "engineering_point": "独立引擎异步归并小文件并生成 Deletion Vector，彻底解耦读写冲突。",
+        "title": "3. 独立 Compaction 与 DV 维护"
+      },
+      {
+        "active_edges": [
+          "pe-4"
+        ],
+        "active_nodes": [
+          "p-paimon",
+          "p-olap"
+        ],
+        "case_study": "Doris 挂载 Paimon Catalog 联邦查询冷热数据，叠加异步物化视图实现分钟级亚秒看板。",
+        "desc": "挂载 Paimon Catalog + 异步物化视图，实现流批同源、分钟级可见。",
+        "engineering_point": "挂载 Paimon Catalog + 异步物化视图，实现流批同源、分钟级可见。",
+        "title": "4. Doris/StarRocks 联邦亚秒分析"
+      }
+    ],
+    "sub_tags": [
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "实时数仓与维表关联",
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "subtitle": "L3 架构深水图解：展示 CDC 实时入湖、读写分离 Dedicated Compaction、Deletion Vector 与联邦加速闭环",
+    "title": "国内大厂流批一体湖仓架构：Flink + Paimon + Doris/StarRocks",
+    "topic": "湖仓一体架构",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "viewBox": "0 0 680 390",
+    "week_key": "2026-W53"
+  },
+  {
+    "date": "",
+    "edges": [
+      {
+        "d": "M226 93 L274 93",
+        "id": "fe-1",
+        "pill": {
+          "text": "远端写",
+          "w": 60,
+          "x": 220,
+          "y": 69
+        }
+      },
+      {
+        "d": "M448 93 L490 93",
+        "id": "fe-2",
+        "pill": {
+          "text": "热读加速",
+          "w": 74,
+          "x": 432,
+          "y": 69
+        }
+      },
+      {
+        "d": "M568 132 L548 236",
+        "id": "fe-3",
+        "pill": {
+          "text": "透穿读写",
+          "w": 74,
+          "x": 557,
+          "y": 173
+        }
+      },
+      {
+        "d": "M430 277 L372 277",
+        "id": "fe-4",
+        "pill": {
+          "text": "账单归因",
+          "w": 74,
+          "x": 364,
+          "y": 252
+        }
+      },
+      {
+        "d": "M150 236 L131 132",
+        "id": "fe-5",
+        "pill": {
+          "text": "配额与错峰",
+          "w": 88,
+          "x": 56,
+          "y": 173
+        }
+      }
+    ],
+    "id": "d-bigdata-finops-governance",
+    "level": "L2",
+    "lifecycle": "active",
+    "nodes": [
+      {
+        "badge": "弹性计算层",
+        "example": "昼夜潮汐混部将集群综合 CPU 利用率从 22% 提升至 55% 以上。",
+        "h": 78,
+        "id": "f-k8s",
+        "label": "K8s 弹性计算 / Spot",
+        "redline": "红线：核心 P0 早报作业固定预留独占队列，绝不混入高抢占风险 Spot 池。",
+        "rx": 18,
+        "sub": "Spark/Flink 无状态混部",
+        "summary": "利用白天低谷算力与云上 Spot 抢占式实例承接非核心批处理，按需秒级弹起应对凌晨早报高峰。",
+        "title": "云原生 K8s 算力与昼夜潮汐混部",
+        "w": 190,
+        "x": 36,
+        "y": 54
+      },
+      {
+        "badge": "Shuffle 底座",
+        "example": "B站/阿里落地后大作业因磁盘满引发的 FetchFailed 失败率下降 90%+。",
+        "h": 78,
+        "id": "f-rss",
+        "label": "Celeborn RSS",
+        "redline": "红线：按网络带宽规划 Shuffle 集群规格，避免跨可用区流量费暴涨。",
+        "rx": 18,
+        "sub": "远端 Shuffle · 解耦本地盘",
+        "summary": "将大规模 Shuffle 数据聚合写入独立 Shuffle 集群并支持多副本，消除无状态计算 Pod 本地磁盘打满与重算风险。",
+        "title": "Remote Shuffle Service（Celeborn）",
+        "w": 174,
+        "x": 274,
+        "y": 54
+      },
+      {
+        "badge": "IO 加速层",
+        "example": "热读命中率 80%+，使存算分离查询性能逼近传统存算一体 HDFS。",
+        "h": 78,
+        "id": "f-cache",
+        "label": "热数据缓存层",
+        "redline": "红线：仅缓存高复用热表，严禁一次性全表扫描污染缓存池。",
+        "rx": 18,
+        "sub": "NVMe / JuiceFS 加速",
+        "summary": "将最近 7 天高频访问的 DWD/DWS 热分区缓存在本地 NVMe/分布式缓存层，消除对象存储首字节高延迟。",
+        "title": "近计算端热数据透明缓存",
+        "w": 156,
+        "x": 490,
+        "y": 54
+      },
+      {
+        "badge": "低成本存储层",
+        "example": "冷热分层 + ZSTD 压缩可将存量存储账单直接削减 35%~50%。",
+        "h": 82,
+        "id": "f-oss",
+        "label": "对象存储冷热分层",
+        "redline": "红线：严禁沿用老式 Rename 提交器产生天价 List/Copy API 请求费。",
+        "rx": 18,
+        "sub": "ZSTD 压缩 · 30/90 天自动转冷",
+        "summary": "配合 Paimon/Iceberg 原子提交替代目录 Rename，按表访问热度自动将冷分区转入低频归档层，结合 ZSTD 压缩降本。",
+        "title": "统一对象存储与冷热生命周期",
+        "w": 216,
+        "x": 430,
+        "y": 236
+      },
+      {
+        "badge": "成本治理大脑",
+        "example": "Top 100 僵尸表与异常大查询治理往往即可贡献 50% 以上降本目标。",
+        "h": 82,
+        "id": "f-finops",
+        "kind": "engine",
+        "label": "FinOps 成本归因与三阶段清理",
+        "redline": "红线：禁止不经回收站观察期直接物理 DROP 历史表，防止误删合规底表。",
+        "rx": 22,
+        "sub": "账单分摊到 Owner · 僵尸表回收站 · 强制 TTL",
+        "sub2": "可观测 · 可追责 · 零误删闭环",
+        "summary": "按业务线与表/任务精准分摊存储与算力账单，通过「冻结 → 回收站归档 → 释放」三阶段清理僵尸表，并在建表入口强制默认 TTL。",
+        "title": "大数据 FinOps 成本治理平台",
+        "w": 324,
+        "x": 48,
+        "y": 236
+      }
+    ],
+    "source_title": "Apache Celeborn 官方文档：Remote Shuffle Service 与存算分离云原生架构",
+    "source_url": "https://celeborn.apache.org/docs/latest/",
+    "stages": [
+      {
+        "active_edges": [],
+        "active_nodes": [
+          "f-k8s"
+        ],
+        "case_study": "昼夜潮汐混部将白天闲置算力与云上 Spot 池结合，集群综合 CPU 利用率从 22% 升至 55%。",
+        "desc": "按业务 SLA 分级隔离队列，白天与 Spot 实例弹性承接低优先级任务。",
+        "engineering_point": "按业务 SLA 分级隔离队列，白天与 Spot 实例弹性承接低优先级任务。",
+        "title": "1. K8s 弹性算力与潮汐混部"
+      },
+      {
+        "active_edges": [
+          "fe-1"
+        ],
+        "active_nodes": [
+          "f-k8s",
+          "f-rss"
+        ],
+        "case_study": "B站/阿里大规模落地 Apache Celeborn 后，大倾斜作业 FetchFailed 磁盘重算率下降 90%+。",
+        "desc": "解除计算节点对本地大磁盘的绑定，终结大倾斜作业重算雪崩。",
+        "engineering_point": "解除计算节点对本地大磁盘的绑定，终结大倾斜作业重算雪崩。",
+        "title": "2. Celeborn 远端 Shuffle 稳态"
+      },
+      {
+        "active_edges": [
+          "fe-2",
+          "fe-3"
+        ],
+        "active_nodes": [
+          "f-rss",
+          "f-cache",
+          "f-oss"
+        ],
+        "case_study": "近 7 天热分区吃本地 NVMe 缓存命中率超 80%，30 天以上冷分区自动下沉低频归档 + ZSTD。",
+        "desc": "热分区吃 NVMe 缓存，温冷分区自动下沉低频归档并采用 ZSTD 高压缩。",
+        "engineering_point": "热分区吃 NVMe 缓存，温冷分区自动下沉低频归档并采用 ZSTD 高压缩。",
+        "title": "3. 热缓存 + 对象存储冷热分层"
+      },
+      {
+        "active_edges": [
+          "fe-4",
+          "fe-5"
+        ],
+        "active_nodes": [
+          "f-oss",
+          "f-finops",
+          "f-k8s"
+        ],
+        "case_study": "Top 100 僵尸表按冻结→回收站观察→释放三阶段治理，零误删压降 35% 存储账单。",
+        "desc": "把存储与算力成本透明归因到 Owner，三阶段清理僵尸表并反哺配额调度。",
+        "engineering_point": "把存储与算力成本透明归因到 Owner，三阶段清理僵尸表并反哺配额调度。",
+        "title": "4. FinOps 账单归因与长效闭环"
+      }
+    ],
+    "sub_tags": [
+      "存算分离与云原生调度",
+      "大数据 FinOps 与降本增效",
+      "Spark 离线调优与防倾斜"
+    ],
+    "subtitle": "L2 工程进阶图解：拆解 K8s 弹性算力 + Celeborn Remote Shuffle + 热缓存 + 对象存储冷热分层与账单归因",
+    "title": "存算分离大数据平台架构与 FinOps 降本治理闭环",
+    "topic": "大数据平台架构与成本",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "viewBox": "0 0 680 390",
+    "week_key": "2026-W53"
+  },
+  {
+    "date": "",
+    "edges": [
+      {
+        "d": "M196 92 L244 92",
+        "id": "ef-1",
+        "pill": {
+          "text": "事件流",
+          "w": 72,
+          "x": 184,
+          "y": 68
+        }
+      },
+      {
+        "d": "M430 92 L478 92",
+        "id": "ef-2",
+        "pill": {
+          "text": "宽表打宽",
+          "w": 72,
+          "x": 418,
+          "y": 68
+        }
+      },
+      {
+        "d": "M566 130 L566 234",
+        "id": "ef-3",
+        "pill": {
+          "text": "攒批提交",
+          "w": 76,
+          "x": 566,
+          "y": 172
+        }
+      },
+      {
+        "d": "M337 130 L265 224",
+        "id": "ef-4",
+        "pill": {
+          "text": "增量快照/TTL",
+          "w": 116,
+          "x": 205,
+          "y": 166
+        }
+      },
+      {
+        "d": "M410 272 L478 272",
+        "id": "ef-5",
+        "pill": {
+          "text": "2PC 提交",
+          "w": 76,
+          "x": 406,
+          "y": 247
+        }
+      }
+    ],
+    "id": "d-flink-realtime-pipeline",
+    "level": "L2",
+    "lifecycle": "active",
+    "nodes": [
+      {
+        "badge": "算子 1 · 接入层",
+        "example": "table.exec.source.idle-timeout = '30 s'，自动跳过无流量分区保持大屏持续刷新。",
+        "h": 76,
+        "id": "nf-src",
+        "label": "Kafka Source · 水位线",
+        "redline": "红线：严禁生产事件时间开窗作业漏配空闲分区超时与 Watermark Lag 监控。",
+        "rx": 18,
+        "sub": "EventTime · withIdleness",
+        "summary": "以业务事件时间（Event Time）结合有界乱序容忍生成 Watermark，同时显式配置 idle-timeout 防止夜间空闲分区卡死全局窗口。",
+        "title": "多分区 Source 与 Watermark 推进",
+        "w": 168,
+        "x": 28,
+        "y": 54
+      },
+      {
+        "badge": "算子 2 · 状态计算层",
+        "example": "大促热点商户聚合通过 TWO_PHASE + 5s MiniBatch 将状态读写 QPS 压低 80%。",
+        "h": 76,
+        "id": "nf-agg",
+        "label": "RocksDB State · 两阶段聚合",
+        "redline": "红线：所有常规双流 Join 和无界去重必须配置明确业务周期的 State TTL。",
+        "rx": 18,
+        "sub": "MiniBatch · State TTL",
+        "summary": "TB 级状态落本地 NVMe SSD，开启 MiniBatch + Local-Global 两阶段聚合打散热点 Key，并强制设置 State TTL 防止双流 Join 无限膨胀。",
+        "title": "RocksDB 状态后端与防倾斜聚合",
+        "w": 186,
+        "x": 244,
+        "y": 54
+      },
+      {
+        "badge": "算子 3 · 维表打宽层",
+        "example": "LRU 缓存命中率 92%，将 20 万 QPS 订单流穿透到外部 KV 的查询压降到 1.6 万 QPS。",
+        "h": 76,
+        "id": "nf-lookup",
+        "label": "Async Lookup · 维表缓存",
+        "redline": "红线：严禁高吞吐 Flink 作业直接同步穿透查询在线交易 MySQL 主库。",
+        "rx": 18,
+        "sub": "Partial LRU · 防穿透",
+        "summary": "小维表全量缓存或广播流，中大维表走 Async I/O 并发异步请求 + Partial LRU 本地缓存 + 空值缓存，避免同步阻塞拖垮全链路。",
+        "title": "异步 I/O + 本地 LRU 维表关联",
+        "w": 176,
+        "x": 478,
+        "y": 54
+      },
+      {
+        "badge": "算子 4 · 端到端交付",
+        "example": "Flink Stream Load 攒批 15 秒 / 20MB 写入 Doris Unique MoW 表，兼顾低延迟与防 -235。",
+        "h": 76,
+        "id": "nf-sink",
+        "label": "幂等 / 2PC · 精准一次",
+        "redline": "红线：严禁 1 秒级逐条直写 OLAP，防止 Rowset 版本暴增拒服务。",
+        "rx": 18,
+        "sub": "Doris MoW / Paimon / Kafka",
+        "summary": "结合主键幂等覆盖（Doris/Paimon）或 TwoPhaseCommitSink 与 Checkpoint 联动提交，确保故障恢复重放不重不漏。",
+        "title": "幂等 Upsert 与两阶段提交 Sink",
+        "w": 176,
+        "x": 478,
+        "y": 234
+      },
+      {
+        "badge": "核心引擎 · 容错与诊断",
+        "example": "配置 min-pause=30s 防止背靠背 Checkpoint 叠加把集群 IO 打满。",
+        "h": 92,
+        "id": "nf-cp",
+        "kind": "engine",
+        "label": "增量 Checkpoint · 反压与火焰图观测",
+        "redline": "红线：反压排查必须沿 DAG 找首个高 Busy 下游节点，严禁盲目扩容 Source。",
+        "rx": 22,
+        "sub": "Aligned Timeout 30s → Unaligned 自动降级",
+        "sub2": "Busy ≈ 100% 且 Backpressured 低 = 真凶瓶颈算子",
+        "summary": "平时走轻量对齐式增量 Checkpoint 控制快照体积，遇大促重度反压超时 30s 自动切换非对齐检查点保活，配合火焰图 5 分钟定位 CPU/GC/IO 瓶颈。",
+        "title": "RocksDB 增量快照与大促反压自愈机制",
+        "w": 352,
+        "x": 58,
+        "y": 224
+      }
+    ],
+    "source_title": "Apache Flink 官方博客：How to identify the source of backpressure?（反压定位与状态调优）",
+    "source_url": "https://flink.apache.org/2021/07/07/how-to-identify-the-source-of-backpressure/",
+    "stages": [
+      {
+        "active_edges": [],
+        "active_nodes": [
+          "nf-src"
+        ],
+        "case_study": "设置 table.exec.source.idle-timeout='30 s' 后，凌晨低流量区域不再阻塞全国大屏开窗。",
+        "desc": "基于业务事件时间推进水位线，并通过 idle-timeout 免疫空闲分区卡死。",
+        "engineering_point": "监控各 Subtask Watermark Lag，杜绝夜间窗口静默停摆。",
+        "title": "1. 多分区接入与 Watermark 对齐"
+      },
+      {
+        "active_edges": [
+          "ef-1"
+        ],
+        "active_nodes": [
+          "nf-src",
+          "nf-agg"
+        ],
+        "case_study": "双十一热点商户流量激增 10 倍，开启两阶段聚合后单 Subtask CPU 峰值下降 65%。",
+        "desc": "本地 NVMe 承载大状态，MiniBatch + Local-Global 聚合消除单点热点。",
+        "engineering_point": "强制配置 State TTL 与托管内存上限，稳住大促吞吐峰值。",
+        "title": "2. RocksDB 状态计算与两阶段防倾斜"
+      },
+      {
+        "active_edges": [
+          "ef-2"
+        ],
+        "active_nodes": [
+          "nf-agg",
+          "nf-lookup"
+        ],
+        "case_study": "5 张实时维表统一迁移至 Async + LRU 架构后，作业端到端延迟从 35 秒降至 1.2 秒。",
+        "desc": "本地 LRU 拦截 90%+ 热点维表查询，未命中走异步并发池防止算子阻塞。",
+        "engineering_point": "开启 cache-missing-key 防空值穿透，严禁直连核心交易 MySQL。",
+        "title": "3. Async I/O + LRU 维表高速打宽"
+      },
+      {
+        "active_edges": [
+          "ef-4"
+        ],
+        "active_nodes": [
+          "nf-agg",
+          "nf-cp"
+        ],
+        "case_study": "大促突发流量尖峰时自动降级为 Unaligned Checkpoint，成功避免作业级联 Failover。",
+        "desc": "RocksDB 增量 Checkpoint 配合 aligned-checkpoint-timeout 兼顾体积与存活。",
+        "engineering_point": "沿 DAG 锁定首个高 Busy 算子配火焰图精准定位，而非盲目调大超时。",
+        "title": "4. 增量快照与大促反压自愈"
+      },
+      {
+        "active_edges": [
+          "ef-3",
+          "ef-5"
+        ],
+        "active_nodes": [
+          "nf-lookup",
+          "nf-cp",
+          "nf-sink"
+        ],
+        "case_study": "实时成交额与次日财务离线总账偏差稳定收敛在 0.01% 以内。",
+        "desc": "通过主键幂等 Upsert 或两阶段事务提交实现端到端不重不漏。",
+        "engineering_point": "OLAP 写入务必攒批 10~30s，防 Too Many Versions (-235)。",
+        "title": "5. 攒批幂等与 2PC 精准一次交付"
+      }
+    ],
+    "sub_tags": [
+      "Flink 状态、Checkpoint 与反压",
+      "实时数仓与维表关联"
+    ],
+    "subtitle": "L2 深度图解：点击任意算子节点查看空闲分区 Watermark、RocksDB 增量快照、Async 维表缓存与 2PC 精准一次要点",
+    "title": "Flink 生产级实时计算全链路：Watermark、状态后端、Async Join 与反压闭环",
+    "topic": "Flink 实时计算与流批一体",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "viewBox": "0 0 680 390",
+    "week_key": "2026-W53"
+  },
+  {
+    "date": "",
+    "edges": [
+      {
+        "d": "M214 92 L258 92",
+        "id": "eo-1",
+        "pill": {
+          "text": "计划改写",
+          "w": 72,
+          "x": 200,
+          "y": 68
+        }
+      },
+      {
+        "d": "M434 92 L476 92",
+        "id": "eo-2",
+        "pill": {
+          "text": "裁剪定位",
+          "w": 70,
+          "x": 420,
+          "y": 68
+        }
+      },
+      {
+        "d": "M563 130 L563 234",
+        "id": "eo-3",
+        "pill": {
+          "text": "列块扫描",
+          "w": 74,
+          "x": 563,
+          "y": 172
+        }
+      },
+      {
+        "d": "M123 130 L180 224",
+        "id": "eo-4",
+        "pill": {
+          "text": "队列路由/联邦",
+          "w": 110,
+          "x": 78,
+          "y": 166
+        }
+      },
+      {
+        "d": "M404 272 L462 272",
+        "id": "eo-5",
+        "pill": {
+          "text": "限额执行",
+          "w": 74,
+          "x": 398,
+          "y": 247
+        }
+      }
+    ],
+    "id": "d-olap-query-engine",
+    "level": "L2",
+    "lifecycle": "active",
+    "nodes": [
+      {
+        "badge": "阶段 1 · 查询规划层",
+        "example": "看板 SQL 一行不改，FE 自动路由至预聚合异步物化视图，扫描行数从 20 亿降至 3 万。",
+        "h": 76,
+        "id": "no-fe",
+        "label": "FE · CBO & MV 透明改写",
+        "redline": "红线：定期 ANALYZE 收集表统计信息，避免 CBO 误判大表当小表广播导致 BE OOM。",
+        "rx": 18,
+        "sub": "统计信息 · 命中预聚合",
+        "summary": "基于列统计信息（NDV/直方图）自动选优多表 Join 顺序（Broadcast/Shuffle/Colocate），并将高频聚合 SQL 无感改写命中分区级异步物化视图。",
+        "title": "Frontend CBO 优化器与异步物化视图改写",
+        "w": 182,
+        "x": 32,
+        "y": 54
+      },
+      {
+        "badge": "阶段 2 · 数据定位层",
+        "example": "单日 80GB 压缩表设 32 分桶（单 Tablet 2.5GB），兼顾高并发点查与大查询并行度。",
+        "h": 76,
+        "id": "no-prune",
+        "label": "分区 / 分桶 / Colocate",
+        "redline": "红线：严禁用低基数枚举（如 status）作分桶键，防止单 Tablet 倾斜打满单核。",
+        "rx": 18,
+        "sub": "Tablet 1~10GB 黄金区间",
+        "summary": "先按时间分区裁剪掉 95% 历史分区，再按高基数均匀分桶键直达目标 Tablet；大表关联配置 Colocate Group 彻底消除跨节点网络 Shuffle。",
+        "title": "动态分区裁剪与均匀分桶定位",
+        "w": 176,
+        "x": 258,
+        "y": 54
+      },
+      {
+        "badge": "阶段 3 · 存储过滤层",
+        "example": "重排排序键把 VARCHAR UUID 移至末尾后，看板 P99 查询耗时从 15 秒直降至 260ms。",
+        "h": 76,
+        "id": "no-index",
+        "label": "前缀 / 倒排 / ZoneMap",
+        "redline": "红线：严禁将超长 VARCHAR 列置排序键首位导致前缀索引截断失效。",
+        "rx": 18,
+        "sub": "36B 稀疏索引 · 延迟物化",
+        "summary": "利用前 36 字节稀疏前缀索引（定长高频等值列前置）、Page 级 Min/Max ZoneMap、倒排索引与 BloomFilter，在解压缩前跳过 90%+ 无关数据块。",
+        "title": "多级数据跳过索引与延迟物化",
+        "w": 174,
+        "x": 476,
+        "y": 54
+      },
+      {
+        "badge": "阶段 4 · 极速执行层",
+        "example": "任意 30 天维度组合精准 UV 耗时稳定在 400ms 内，内存消耗下降 90%。",
+        "h": 76,
+        "id": "no-vec",
+        "label": "SIMD 向量化 & Bitmap",
+        "redline": "红线：Bitmap 编码必须走连续整型全局字典，禁止对随机哈希大整数直接建位图。",
+        "rx": 18,
+        "sub": "按列批算 · 亚秒精准 UV",
+        "summary": "数据按列块连续送入 CPU Cache 并结合 AVX2 SIMD 批量计算；亿级跨天精准去重采用 RoaringBitmap 位运算替代 HashSet Shuffle。",
+        "title": "BE 全链路向量化执行与 RoaringBitmap 去重",
+        "w": 188,
+        "x": 462,
+        "y": 234
+      },
+      {
+        "badge": "平台底座 · 混合负载治理",
+        "example": "热 30 天进 Doris 内表供 2000 QPS 点查，历史 2 年温冷数据直查对象存储湖表降本 65%。",
+        "h": 92,
+        "id": "no-wg",
+        "kind": "engine",
+        "label": "Workload Group 资源隔离 · 湖仓联邦 Catalog",
+        "redline": "红线：禁止自助分析与核心大屏共用同一无上限默认资源组。",
+        "rx": 22,
+        "sub": "核心看板高优保底 · Ad-hoc 沙箱硬熔断",
+        "sub2": "热数据进内表 MoW · 温冷数据直查 Paimon/Iceberg",
+        "summary": "通过 Workload Group 将高并发核心看板与自助即席分析硬隔离防止互相拖垮，并挂接 Paimon/Iceberg 外部 Catalog 实现温冷数据免导入直查。",
+        "title": "多租户资源隔离与湖仓联邦冷热一体",
+        "w": 350,
+        "x": 54,
+        "y": 224
+      }
+    ],
+    "source_title": "Apache Doris 官方文档：Materialized View Overview（向量化引擎与异步物化视图加速）",
+    "source_url": "https://doris.apache.org/docs/3.x/query-acceleration/materialized-view/overview/",
+    "stages": [
+      {
+        "active_edges": [],
+        "active_nodes": [
+          "no-fe"
+        ],
+        "case_study": "运营早报看板命中异步 MV 后，高峰期 BE 集群 CPU 均值从 92% 降至 28%。",
+        "desc": "FE 基于统计信息生成最优 Join 计划，并自动把高频看板路由到预聚合物化视图。",
+        "engineering_point": "开启分区级增量异步物化视图，BI 零改代码直享 10x+ 提速。",
+        "title": "1. FE CBO 规划与异步 MV 透明改写"
+      },
+      {
+        "active_edges": [
+          "eo-1"
+        ],
+        "active_nodes": [
+          "no-fe",
+          "no-prune"
+        ],
+        "case_study": "两张 10 亿行事实表配置同一 Colocate Group 后，关联耗时从 12 秒降至 0.9 秒。",
+        "desc": "按日期分区与高基数分桶直达目标 Tablet，Colocate 消除大表关联网络开销。",
+        "engineering_point": "严守单 Tablet 1~10GB 黄金区间，杜绝过度分桶与热点倾斜。",
+        "title": "2. 分区、分桶与 Colocate 本地裁剪"
+      },
+      {
+        "active_edges": [
+          "eo-2"
+        ],
+        "active_nodes": [
+          "no-prune",
+          "no-index"
+        ],
+        "case_study": "优化前缀索引列序并补齐门店倒排索引后，I/O 扫描字节量下降 94%。",
+        "desc": "借助 36 字节前缀索引、ZoneMap 与倒排索引跳过 90%+ 无关数据页。",
+        "engineering_point": "高频等值定长列放排序键首位，长 VARCHAR 放末尾配倒排索引。",
+        "title": "3. 多级数据跳过索引过滤"
+      },
+      {
+        "active_edges": [
+          "eo-3"
+        ],
+        "active_nodes": [
+          "no-index",
+          "no-vec"
+        ],
+        "case_study": "增长看板任意 90 天留存与漏斗查询稳定亚秒级响应。",
+        "desc": "列存按批进 CPU Cache 做 SIMD 并行聚合，RoaringBitmap 位运算秒出精准 UV。",
+        "engineering_point": "全局连续整型字典 + BITMAP_UNION 彻底告别亿级明细 OOM。",
+        "title": "4. SIMD 向量化与 Bitmap 精准去重"
+      },
+      {
+        "active_edges": [
+          "eo-4",
+          "eo-5"
+        ],
+        "active_nodes": [
+          "no-fe",
+          "no-wg",
+          "no-vec"
+        ],
+        "case_study": "上线 Workload Group 隔离后，自助分析突发大查询零影响高管经营看板 SLA。",
+        "desc": "隔离核心看板与即席分析资源池，热数据走内表、温冷数据联邦直查数据湖。",
+        "engineering_point": "硬性约束 Ad-hoc CPU/内存上限并配合 SQL 网关拦截全表笛卡尔积。",
+        "title": "5. Workload Group 隔离与湖仓联邦"
+      }
+    ],
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "subtitle": "L2 深度图解：点击每个执行节点查看 FE 优化器透明改写、分区/分桶裁剪、36B 前缀/倒排索引与 SIMD 向量化加速链路",
+    "title": "Doris / StarRocks 向量化 OLAP 查询加速引擎：CBO、四级裁剪与异步物化视图",
+    "topic": "OLAP 引擎与查询加速",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "viewBox": "0 0 680 390",
+    "week_key": "2026-W53"
+  },
+  {
+    "date": "",
+    "edges": [
+      {
+        "d": "M206 92 L252 92",
+        "id": "eg-1",
+        "pill": {
+          "text": "资产规范",
+          "w": 70,
+          "x": 194,
+          "y": 68
+        }
+      },
+      {
+        "d": "M430 92 L476 92",
+        "id": "eg-2",
+        "pill": {
+          "text": "质量卡点",
+          "w": 70,
+          "x": 418,
+          "y": 68
+        }
+      },
+      {
+        "d": "M563 130 L563 234",
+        "id": "eg-3",
+        "pill": {
+          "text": "合规发布",
+          "w": 74,
+          "x": 563,
+          "y": 172
+        }
+      },
+      {
+        "d": "M118 130 L176 224",
+        "id": "eg-4",
+        "pill": {
+          "text": "执行计划血缘",
+          "w": 108,
+          "x": 74,
+          "y": 166
+        }
+      },
+      {
+        "d": "M410 272 L468 272",
+        "id": "eg-5",
+        "pill": {
+          "text": "安全追溯",
+          "w": 76,
+          "x": 402,
+          "y": 247
+        }
+      }
+    ],
+    "id": "d-data-governance-security",
+    "level": "L3",
+    "lifecycle": "active",
+    "nodes": [
+      {
+        "badge": "底座 1 · 资产发现",
+        "example": "新建表入库 10 分钟内自动完成字段级敏感定级与 Owner 认领绑定。",
+        "h": 76,
+        "id": "ng-meta",
+        "label": "统一元数据 · 分类分级",
+        "redline": "红线：杜绝无 Owner、无生命周期 TTL、无敏感定级的「三无黑户表」进入生产。",
+        "rx": 18,
+        "sub": "自动敏标 · 资产地图",
+        "summary": "汇聚 Hive/Paimon/Iceberg/Doris 跨引擎元数据，通过规则与语义模型自动识别手机号、身份证、财务金额等敏感字段并打安全标签。",
+        "title": "统一元数据目录与 L1~L4 敏感自动打标",
+        "w": 176,
+        "x": 30,
+        "y": 54
+      },
+      {
+        "badge": "底座 2 · 口径统一",
+        "example": "GMV、有效订单量等核心指标全公司唯一公式与版本历史，报表强制透出口径注释。",
+        "h": 76,
+        "id": "ng-onedata",
+        "label": "OneData · 指标语义层",
+        "redline": "红线：严禁在 BI 看板前端私自写过滤公式重新定义公司级经营指标。",
+        "rx": 18,
+        "sub": "原子/派生指标 · 口径唯一",
+        "summary": "将原子指标、修饰词与时间周期标准化注册，所有 BI 看板与业务 API 统一调用标准指标编码，从源头根除各部门口径打架。",
+        "title": "OneData 指标字典与统一语义服务层",
+        "w": 178,
+        "x": 252,
+        "y": 54
+      },
+      {
+        "badge": "底座 3 · 质量门禁",
+        "example": "拦截上游业务新增未登记渠道枚举导致的静默丢数，避免错误经营早报流出。",
+        "h": 76,
+        "id": "ng-dqc",
+        "label": "DQC 强弱阻断 · 总账对账",
+        "redline": "红线：强阻断只配确定性规则防误报疲劳；核心金额表必须配跨层总账对账。",
+        "rx": 18,
+        "sub": "主键唯一 · 枚举嗅探",
+        "summary": "在核心 DWD/DWS/DIM 产出后自动执行主键唯一性、枚举新增嗅探与 ODS↔DWD 总账金额对账；确定性不变量走强阻断，趋势波动走 WARN 告警。",
+        "title": "分层 DQC 质量稽核与跨层对账卡点",
+        "w": 174,
+        "x": 476,
+        "y": 54
+      },
+      {
+        "badge": "底座 4 · 安全合规",
+        "example": "分析师用加盐 HASH 手机号做多表关联与 UV 统计，全程零明文暴露。",
+        "h": 76,
+        "id": "ng-ranger",
+        "label": "Ranger · 动态脱敏与审计",
+        "redline": "红线：禁止绕过统一鉴权直连底层对象存储原始明文文件。",
+        "rx": 18,
+        "sub": "TBAC 标签鉴权 · 行列隔离",
+        "summary": "在 SQL 逻辑计划期动态改写注入大区行级过滤与列级掩码/加盐哈希，一份底表按角色安全复用；明文权限限时审批自动回收并叠加水印审计。",
+        "title": "基于标签的行列级鉴权与动态脱敏审计",
+        "w": 182,
+        "x": 468,
+        "y": 234
+      },
+      {
+        "badge": "神经中枢 · 全链路血缘",
+        "example": "上游发版修改字段类型前，CI 自动列出受影响的 14 张下游 P0 表与 3 张高管看板。",
+        "h": 92,
+        "id": "ng-lineage",
+        "kind": "engine",
+        "label": "OpenLineage 字段级血缘 · 变更事前卡点",
+        "redline": "红线：血缘必须嵌入变更卡点与告警归因流程，严禁做成只看不用的静态展示墙。",
+        "rx": 22,
+        "sub": "执行计划采集 · 10 跳图穿透 · 僵尸表精准回收",
+        "sub2": "DDL 变更事前通知受影响 P0 看板与责任人",
+        "summary": "通过 Spark/Flink 运行时 Listener 从已绑定元数据的执行计划自动采集字段级血缘并写入图数据库，将影响评估嵌入 DDL 变更评审与故障根因定位。",
+        "title": "跨多引擎字段级血缘与左移变更评审",
+        "w": 356,
+        "x": 54,
+        "y": 224
+      }
+    ],
+    "source_title": "OpenLineage 官方文档：跨引擎字段级数据血缘标准与数据治理实践",
+    "source_url": "https://openlineage.io/docs/",
+    "stages": [
+      {
+        "active_edges": [],
+        "active_nodes": [
+          "ng-meta"
+        ],
+        "case_study": "自动化敏标扫描上线首周即识别出 1200+ 个未加密暴露的手机号与证件号字段。",
+        "desc": "跨引擎采集全量表结构并自动识别敏感列打安全标签，消灭三无黑户表。",
+        "engineering_point": "为后续 TBAC 标签鉴权与 FinOps 归因提供单一事实源。",
+        "title": "1. 元数据汇聚与敏感自动分类分级"
+      },
+      {
+        "active_edges": [
+          "eg-1"
+        ],
+        "active_nodes": [
+          "ng-meta",
+          "ng-onedata"
+        ],
+        "case_study": "核心经营 80 项指标统一语义托管后，每周跨部门口径扯皮对账工时下降 90%。",
+        "desc": "标准化沉淀原子/派生指标字典，BI 看板统一按指标编码消费。",
+        "engineering_point": "杜绝前端报表各自写过滤口径导致的跨部门数据打架。",
+        "title": "2. OneData 统一指标语义层"
+      },
+      {
+        "active_edges": [
+          "eg-4"
+        ],
+        "active_nodes": [
+          "ng-meta",
+          "ng-lineage"
+        ],
+        "case_study": "上游业务改表结构前 CI 自动阻断并通知下游 8 位 Owner 同步适配，零事故发版。",
+        "desc": "从各引擎优化后执行计划捕获字段映射，DDL 变更前自动评估下游 P0 影响面。",
+        "engineering_point": "天然解开 SELECT * 与 CTE 嵌套，彻底告别正则解析断裂。",
+        "title": "3. OpenLineage 字段级血缘左移"
+      },
+      {
+        "active_edges": [
+          "eg-2"
+        ],
+        "active_nodes": [
+          "ng-onedata",
+          "ng-dqc"
+        ],
+        "case_study": "某次上游枚举变更凌晨 03:10 被 DQC 枚举嗅探实时拦下，04:00 完成修复准点出报。",
+        "desc": "主键唯一性与总账对账强阻断脏数流出，枚举与波动规则及时告警值班。",
+        "engineering_point": "在 DWD/DIM 源头拦住数据发散与静默丢数，守住早报可信底线。",
+        "title": "4. DQC 强弱阻断与跨层总账对账"
+      },
+      {
+        "active_edges": [
+          "eg-3",
+          "eg-5"
+        ],
+        "active_nodes": [
+          "ng-dqc",
+          "ng-lineage",
+          "ng-ranger"
+        ],
+        "case_study": "无需物理拷贝多份脱敏表即通过金融级数据安全合规审计，存储额外节省 40%。",
+        "desc": "一份底表按角色动态脱敏与行级隔离，明文权限限时自动回收并留痕审计。",
+        "engineering_point": "优先采用加盐 HASH 脱敏，兼顾隐私合规与多表关联分析能力。",
+        "title": "5. Ranger 行列权限、动态脱敏与全链路审计"
+      }
+    ],
+    "sub_tags": [
+      "数据血缘、质量与 DQC",
+      "指标体系与 OneData 治理",
+      "数据安全、脱敏与合规"
+    ],
+    "subtitle": "L3 架构图解：点击任意治理节点查看原子/派生指标语义层、字段级血缘事前卡点、DQC 强弱阻断与 Ranger 行列脱敏闭环",
+    "title": "企业级数据治理与安全全景：OneData 指标、OpenLineage 血缘、DQC 阻断与动态脱敏",
+    "topic": "数据治理与资产安全",
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "viewBox": "0 0 680 390",
+    "week_key": "2026-W53"
+  },
+  {
+    "date": "",
+    "edges": [
+      {
+        "d": "M202 86 L286 86",
+        "id": "e-1",
+        "pill": {
+          "text": "主键点查",
+          "w": 70,
+          "x": 209,
+          "y": 54
+        }
+      },
+      {
+        "d": "M511 124 L511 182 L113 182 L113 240",
+        "id": "e-2",
+        "pill": {
+          "text": "CDC/离线同步解耦",
+          "w": 118,
+          "x": 254,
+          "y": 171
+        }
+      },
+      {
+        "d": "M202 279 L286 279",
+        "id": "e-3",
+        "pill": {
+          "text": "列+块裁剪",
+          "w": 72,
+          "x": 208,
+          "y": 247
+        }
+      },
+      {
+        "d": "M476 279 L560 279",
+        "id": "e-4",
+        "pill": {
+          "text": "批数组计算",
+          "w": 70,
+          "x": 483,
+          "y": 247
+        }
+      }
+    ],
+    "id": "d-oltp-vs-olap-storage",
+    "level": "L0",
+    "lifecycle": "active",
+    "nodes": [
+      {
+        "badge": "上轨 · 交易型负载",
+        "example": "用户点击付款：`UPDATE orders SET status=2 WHERE order_id=987654;` 只需命中主键 B+Tree 叶子节点 16KB 数据页。",
+        "h": 76,
+        "id": "n-app",
+        "label": "在线业务 · OLTP 请求",
+        "redline": "红线：严禁在生产 MySQL 主库跑无索引全表聚合（如 GROUP BY 近一年订单），会瞬间打爆缓冲池和磁盘 I/O。",
+        "rx": 18,
+        "sub": "万级 QPS · 查改单行订单",
+        "summary": "每次只读写 1~10 行记录，但并发极高，要求毫秒级响应与严格 ACID 事务隔离，绝不能因为跑报表锁住订单表。",
+        "title": "在线交易请求（下单 / 扣库存 / 支付）",
+        "w": 178,
+        "x": 24,
+        "y": 48
+      },
+      {
+        "badge": "行存物理布局",
+        "example": "1 亿行 × 100 列宽表（100 GB）求 `SUM(amount)`，行存几乎要扫描全部 100 GB 数据，耗时分钟级甚至拖垮数据库。",
+        "h": 76,
+        "id": "n-row",
+        "label": "MySQL InnoDB 行存页（16KB）",
+        "redline": "红线：单表超千万行且以多维聚合为主的分析需求，必须通过 CDC/离线同步解耦到数仓或 OLAP 引擎。",
+        "rx": 18,
+        "sub": "一整行 100 列紧挨着存放 · 查 2 列也要搬走整张表",
+        "summary": "同一笔订单的 100 个字段在磁盘上连续存放。写入和按主键查整条订单只需 1 次磁盘 I/O，但做分析统计时必须把不相关的 98 列全部读进内存再扔掉。",
+        "title": "行式存储（Row-Oriented Storage）",
+        "w": 450,
+        "x": 286,
+        "y": 48
+      },
+      {
+        "badge": "下轨 · 分析型负载",
+        "example": "经营早报：`SELECT city, SUM(gmv) FROM dwd_order WHERE dt>='2026-12-01' GROUP BY city;` 只读 3 列。",
+        "h": 78,
+        "id": "n-bi",
+        "label": "数据分析 · OLAP 请求",
+        "redline": "红线：在 OLAP 中禁止习惯性写 `SELECT *`，会直接废掉列式存储最核心的列裁剪优势。",
+        "rx": 18,
+        "sub": "亿行扫描 · 只查 3~5 列聚合",
+        "summary": "典型特征是“行极多、列很少”：一次查询要汇总几千万到几十亿行，但只关心时间、城市、类目、金额等寥寥几列。",
+        "title": "经营分析 / BI 看板 / 漏斗归因请求",
+        "w": 178,
+        "x": 24,
+        "y": 240
+      },
+      {
+        "badge": "核心加速层",
+        "example": "同样 100 GB 宽表，只读 3 列占 3 GB，再经列存压缩降至 0.6 GB，磁盘 I/O 直接暴降 **160 倍**。",
+        "h": 78,
+        "id": "n-col",
+        "kind": "engine",
+        "label": "列式存储 + 块裁剪",
+        "redline": "红线：OLAP 列存最怕高频单行 INSERT/UPDATE/DELETE，必须攒批写入（如 10 秒或数万行一批）。",
+        "rx": 18,
+        "sub": "只读目标列 · 同类型高压缩",
+        "summary": "同一列的数据连续存放，查 3 列就只读 3 列磁盘文件；且同列数据类型一致、重复度高，字典/RLE/ZSTD 压缩率可达 5~10 倍；配合 ZoneMap Min/Max 直接跳过不满足条件的数据块。",
+        "title": "列存（Parquet/ORC/Doris）+ ZoneMap 索引",
+        "w": 190,
+        "x": 286,
+        "y": 240
+      },
+      {
+        "badge": "计算加速层",
+        "example": "Doris / StarRocks / ClickHouse 借列存 + 向量化 + MPP，亿行订单多维分组聚合可压到 300ms~1s。",
+        "h": 78,
+        "id": "n-vec",
+        "label": "SIMD 向量化 MPP",
+        "redline": "红线：分桶键选错导致数据倾斜时，多机并行会退化成单机硬扛，必须选高基数均匀分布列做分桶。",
+        "rx": 18,
+        "sub": "批量列计算 · 多机并行",
+        "summary": "不再像传统火山模型一行一行调用函数，而是一次取 4096 行连续列数组放进 CPU 缓存，利用 SIMD 单指令多数据并行求聚合，并在多台 BE/CN 节点同时分片计算。",
+        "title": "向量化执行引擎 + MPP 分布式并行",
+        "w": 176,
+        "x": 560,
+        "y": 240
+      }
+    ],
+    "source_title": "[大数据实战] 第 1 课：为什么 MySQL 扛不住数据分析？",
+    "source_url": "primer://lesson-01-oltp-vs-olap",
+    "stages": [
+      {
+        "active_edges": [
+          "e-1"
+        ],
+        "active_nodes": [
+          "n-app",
+          "n-row"
+        ],
+        "case_study": "电商支付核心库峰值上万 TPS，单条订单查询稳定在 2~5 毫秒，但绝不允许跑大范围全表聚合。",
+        "desc": "下单、支付每次只改 1 行订单。行存把同一行的所有列挨着放进 16KB 页里，顺着主键 B+Tree 3 次 I/O 就能精准拿到整条记录。",
+        "engineering_point": "OLTP 追求高并发单行读写与强事务一致性，索引建在主键和高频单点查询条件上。",
+        "title": "1. 在线交易：MySQL 行存为何天生适合点查"
+      },
+      {
+        "active_edges": [
+          "e-2"
+        ],
+        "active_nodes": [
+          "n-row",
+          "n-bi"
+        ],
+        "case_study": "大厂数据库规范明确禁止业务分析师直连主库跑聚合 SQL，BI 与报表流量 100% 切走至 OLAP。",
+        "desc": "如果在 MySQL 里对 1 亿行 100 列宽表做 SUM/GROUP BY，行存不得不把没用的 97 列全扫进内存，瞬间冲垮 Buffer Pool 引发线上故障。因此必须通过 Binlog CDC 或离线任务将数据同步至数仓/OLAP。",
+        "engineering_point": "生产铁律：在线交易库与分析型引擎物理隔离，用 CDC（Flink CDC/Canal）或 T+1 离线同步解耦。",
+        "title": "2. 读写解耦：为什么要把数据同步出 MySQL"
+      },
+      {
+        "active_edges": [
+          "e-3"
+        ],
+        "active_nodes": [
+          "n-bi",
+          "n-col"
+        ],
+        "case_study": "ClickHouse / Apache Doris / Parquet 均以列存为第一基石，严禁分析 SQL 写 SELECT *。",
+        "desc": "OLAP 引擎按列分文件存放：查 3 列就只读这 3 列；同列数据类型相同，字典/RLE/ZSTD 压缩率高达 5~10 倍；配合 ZoneMap 记录每块最大最小值，不命中的块直接整块跳过。",
+        "engineering_point": "100GB 宽表只查 3 列并叠加 5x 压缩，实际磁盘扫描量可从 100GB 骤降至不到 1GB。",
+        "title": "3. 列存破局：列裁剪 + 高压缩 + ZoneMap 块裁剪"
+      },
+      {
+        "active_edges": [
+          "e-4"
+        ],
+        "active_nodes": [
+          "n-col",
+          "n-vec"
+        ],
+        "case_study": "滴滴与京东将多维监控报表迁移至 StarRocks/Doris 后，百亿明细聚合 P90 延迟稳在 150ms~500ms。",
+        "desc": "数据读入内存后，OLAP 引擎按 4096 行一批连续列数组喂给 CPU 的 SIMD 矢量指令集，并在多台节点上按分桶并行汇总，最终把亿行分析从几十分钟压到亚秒级。",
+        "engineering_point": "列存解决“读得少”（I/O），向量化 + MPP 解决“算得快”（CPU），两者缺一不可。",
+        "title": "4. 算力翻倍：SIMD 向量化 + 多机 MPP 并行"
+      }
+    ],
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "subtitle": "L0 公开图解：点击任意节点对比「按行存整条记录」与「按列压缩+块裁剪+向量化」为何相差 50~100 倍",
+    "title": "OLTP 行存（MySQL）vs OLAP 列存（Doris/ClickHouse）读写链路对比图解",
+    "topic": "OLAP 引擎与查询加速",
+    "vendor": "大数据实战学院",
+    "vendor_id": "primer",
+    "viewBox": "0 0 760 390",
+    "week_key": "2026-W53"
+  },
+  {
+    "date": "",
+    "edges": [
+      {
+        "d": "M154 172 L195 172 L195 75 L236 75",
+        "id": "e-b",
+        "pill": {
+          "text": "T+1 批拉",
+          "w": 66,
+          "x": 162,
+          "y": 46
+        }
+      },
+      {
+        "d": "M154 193 L236 193",
+        "id": "e-s",
+        "pill": {
+          "text": "流式推送",
+          "w": 64,
+          "x": 163,
+          "y": 164
+        }
+      },
+      {
+        "d": "M432 75 L474 75 L474 112 L516 112",
+        "id": "e-lb",
+        "pill": {
+          "text": "离线口径",
+          "w": 66,
+          "x": 441,
+          "y": 46
+        }
+      },
+      {
+        "d": "M432 193 L474 193 L474 146 L516 146",
+        "id": "e-ls",
+        "pill": {
+          "text": "实时口径",
+          "w": 66,
+          "x": 441,
+          "y": 199
+        }
+      },
+      {
+        "d": "M87 234 L87 324 L236 324",
+        "id": "e-lh",
+        "pill": {
+          "text": "CDC 一份写透入湖",
+          "w": 124,
+          "x": 98,
+          "y": 296
+        }
+      }
+    ],
+    "id": "d-batch-stream-lakehouse-evolution",
+    "level": "L0",
+    "lifecycle": "active",
+    "nodes": [
+      {
+        "badge": "数据起点",
+        "example": "大促高峰每秒数十万条曝光点击与数万笔下单状态变更同时涌入数据平台。",
+        "h": 82,
+        "id": "n-src",
+        "label": "源头数据",
+        "redline": "红线：源头必须带唯一业务主键与准确事件时间戳（Event Time），否则下游无论批还是流都无法精确去重。",
+        "rx": 18,
+        "sub": "MySQL Binlog",
+        "sub2": "App 埋点日志",
+        "summary": "所有数据架构的共同源头：既有交易订单/资金流水（MySQL Binlog CDC），也有海量点击曝光埋点（Kafka/日志采集）。",
+        "title": "业务数据库与用户行为日志",
+        "w": 134,
+        "x": 20,
+        "y": 152
+      },
+      {
+        "badge": "2010s 主流 · 离线数仓",
+        "example": "财务月结、老板次日早报、30 天留存分析——数据全、口径最准、机器成本最低。",
+        "h": 78,
+        "id": "n-batch",
+        "label": "第 1 代 · 离线批计算",
+        "redline": "痛点：延迟高达小时级/T+1，大促实时大屏、秒级反欺诈风控完全等不起。",
+        "rx": 18,
+        "sub": "Hive / Spark · T+1 天级",
+        "sub2": "吞吐极大 · 成本最低",
+        "summary": "每天凌晨统一把昨天一整天的数据拉入 HDFS/OSS，用 Spark/MaxCompute 批量跑完 ODS->DWD->DWS->ADS 产出精确总账报表。",
+        "title": "离线批计算（Hadoop / Hive / Spark SQL）",
+        "w": 196,
+        "x": 236,
+        "y": 36
+      },
+      {
+        "badge": "2016+ 普及 · 实时数仓",
+        "example": "双 11 实时 GMV 大屏、外卖运力调度、秒级刷单风控拦截。",
+        "h": 78,
+        "id": "n-stream",
+        "label": "第 2 代 · 实时流计算",
+        "redline": "痛点：Kafka 只保留 3~7 天无法回溯历史全量，且大状态常驻内存成本比离线贵 5~10 倍。",
+        "rx": 18,
+        "sub": "Kafka + Flink · 秒级响应",
+        "sub2": "数据来一条算一条",
+        "summary": "数据一产生就进 Kafka，Flink 7x24 小时常驻内存持续消费计算，依靠 Watermark 和 Checkpoint 实现秒级延迟与 Exactly-Once 精确一次。",
+        "title": "实时流计算（Kafka + Apache Flink）",
+        "w": 196,
+        "x": 236,
+        "y": 154
+      },
+      {
+        "badge": "过渡架构 · 维护噩梦",
+        "example": "大促实时大屏显示 GMV 10.3 亿，次日离线财务报表算出来 10.0 亿，两边对账排查退单口径差异耗掉 3 天。",
+        "h": 84,
+        "id": "n-lambda",
+        "label": "第 3 代 · Lambda 双轨",
+        "redline": "红线：业务逻辑改一次要同步改 Spark SQL 和 Flink SQL 两套代码，极易出现双轨口径长期撕裂。",
+        "rx": 18,
+        "sub": "离线一套 + 实时一套",
+        "sub2": "痛点: 开发翻倍 · 对账差 3%",
+        "summary": "为了同时满足“白天秒级看数”和“次日精确出账”，企业被迫并行维护 Spark 离线和 Flink 实时两套代码、两份存储，并在应用层手工拼接。",
+        "title": "Lambda 架构（批流两条完全独立的管道）",
+        "w": 224,
+        "x": 516,
+        "y": 86
+      },
+      {
+        "badge": "2024~2026 终局方向",
+        "example": "淘宝/微信/腾讯游戏/快手落地 Paimon/Iceberg 湖仓：存储降本 50%~65%，一份代码同时跑历史回刷和实时增量，口径天然一致。",
+        "h": 84,
+        "id": "n-lakehouse",
+        "kind": "engine",
+        "label": "第 4 代 · 流批一体湖仓架构（现代最优解）",
+        "redline": "红线：必须配套独立 Compaction 治理小文件与合理分桶设计，否则高频流式入湖会把查询规划拖垮。",
+        "rx": 18,
+        "sub": "Flink CDC 实时写入 Paimon / Iceberg -> 对象存储单份数据",
+        "sub2": "同一张表支持实时 Upsert + 离线批扫 + Doris/StarRocks 秒级联邦直查",
+        "summary": "用开放湖格式（如 Paimon 的 LSM-Tree 主键表或 Iceberg）在廉价对象存储上赋予 ACID 事务、秒级/分钟级 Upsert 更新与时间旅行快照能力。实时流写进去，离线批和 OLAP 直接查同一份数据，彻底消灭双轨存储与对账灾难。",
+        "title": "湖仓一体（Apache Paimon / Iceberg + Flink + Doris/StarRocks）",
+        "w": 504,
+        "x": 236,
+        "y": 282
+      }
+    ],
+    "source_title": "[大数据实战] 第 3 课：一张图看懂批计算、流计算与湖仓一体演进史",
+    "source_url": "primer://lesson-03-batch-stream-lakehouse",
+    "stages": [
+      {
+        "active_edges": [
+          "e-b"
+        ],
+        "active_nodes": [
+          "n-src",
+          "n-batch"
+        ],
+        "case_study": "早期电商每天凌晨 2 点起调度，早上 8 点才出昨天完整报表，大促盘中完全盲飞。",
+        "desc": "互联网早期用每日凌晨批处理解决“海量数据算得动”的问题：吞吐极大、对象存储/HDFS 成本极低，但延迟卡在 T+1 天级，白天看不见最新经营变化。",
+        "engineering_point": "批处理天然适合全量历史重算与复杂多表关联，至今仍是财务总账与长周期建模基石。",
+        "title": "1. 第一代离线批处理（Hadoop/Hive/Spark）：便宜但慢"
+      },
+      {
+        "active_edges": [
+          "e-s"
+        ],
+        "active_nodes": [
+          "n-src",
+          "n-stream"
+        ],
+        "case_study": "大促实时风控和外卖调度必须在 1 秒内出结果，这是批计算物理上做不到的。",
+        "desc": "为了秒级看到大促交易额和拦截刷单，引入 Kafka + Flink 常驻流计算：数据来一条算一条，延迟降到毫秒~秒级；但 Kafka 存不了几年历史，大状态内存成本高昂。",
+        "engineering_point": "纯流计算在回刷 30 天历史数据、修改历史维度口径时非常痛苦，往往还是要回退离线重跑。",
+        "title": "2. 第二代实时流计算（Kafka + Flink）：够快但贵且难回溯"
+      },
+      {
+        "active_edges": [
+          "e-lb",
+          "e-ls"
+        ],
+        "active_nodes": [
+          "n-batch",
+          "n-stream",
+          "n-lambda"
+        ],
+        "case_study": "某业务大促退单逻辑只改了离线 SQL 忘改实时 Flink，导致实时看板虚高 3% 引发经营误判。",
+        "desc": "把离线和实时硬拼在一起就成了 Lambda：白天看 Flink 实时、次日用 Spark 离线覆盖修正。结果研发要写两遍 SQL、存两份数据，最致命的是两边数据经常对不上账。",
+        "engineering_point": "Lambda 的隐性成本不在机器，而在研发双倍维护人天与无休止的“实时 vs 离线差 3% 对账排障”。",
+        "title": "3. 第三代 Lambda 双轨架构：两套系统互相打架的噩梦"
+      },
+      {
+        "active_edges": [
+          "e-lh"
+        ],
+        "active_nodes": [
+          "n-src",
+          "n-lakehouse"
+        ],
+        "case_study": "微信日增万亿记录落地 Iceberg + COS + StarRocks 湖仓一体，冷热自动联合查询且存储降本 65%。",
+        "desc": "现代湖仓在廉价对象存储上用开源表格式（Paimon/Iceberg）同时支持实时 Upsert 更新、历史快照回溯与列式批扫：一份数据流写进去，Flink 增量读、Spark 批扫、Doris/StarRocks 秒级联邦直查，从根源消除双轨对账。",
+        "engineering_point": "流批一体不是“用 Flink 取代所有离线”，而是“存一份统一湖数据，按需用最省钱的引擎读”。",
+        "title": "4. 第四代湖仓一体（Paimon/Iceberg）：单份数据流批统一"
+      },
+      {
+        "active_edges": [
+          "e-b",
+          "e-s",
+          "e-lb",
+          "e-ls",
+          "e-lh"
+        ],
+        "active_nodes": [
+          "n-src",
+          "n-batch",
+          "n-stream",
+          "n-lambda",
+          "n-lakehouse"
+        ],
+        "case_study": "国内一线大厂正全面用 Paimon/Iceberg 替换老旧 Lambda 管道，实现存储、开发、口径三重收敛。",
+        "desc": "秒级风控/实时监控 -> Flink 实时流；分钟级准实时数仓与大屏 -> Flink + Paimon/Iceberg 湖仓一体 + Doris/StarRocks；T+1 财务总账与超大规模回刷 -> Spark/MaxCompute 离线批读同一份湖表。",
+        "engineering_point": "面试画这张四代演进图时，一定要把每代架构“解决了什么、又引入了什么新痛点”讲成因果链。",
+        "title": "5. 全景选型心法：不同业务延迟如何对号入座"
+      }
+    ],
+    "sub_tags": [
+      "湖仓一体（Paimon / Iceberg / Hudi）"
+    ],
+    "subtitle": "L0 核心演进图解：点击上方节点或下方步骤，看懂大数据为什么从 T+1 批处理走到 Lambda，最终收敛到流批一体湖仓",
+    "title": "批计算 -> 流计算 -> Lambda -> 湖仓一体四代架构演进全景图",
+    "topic": "湖仓一体架构",
+    "vendor": "大数据实战学院",
+    "vendor_id": "primer",
+    "viewBox": "0 0 760 400",
+    "week_key": "2026-W53"
+  },
+  {
+    "date": "",
+    "edges": [
+      {
+        "d": "M200 87 L282 87",
+        "id": "e-1",
+        "pill": {
+          "text": "并行读块",
+          "w": 68,
+          "x": 207,
+          "y": 55
+        }
+      },
+      {
+        "d": "M466 87 L550 87",
+        "id": "e-2",
+        "pill": {
+          "text": "按 Key 洗牌",
+          "w": 74,
+          "x": 471,
+          "y": 55
+        }
+      },
+      {
+        "d": "M604 126 L604 188 L376 188 L376 250",
+        "id": "e-3",
+        "pill": {
+          "text": "传统拉取易倾斜",
+          "w": 100,
+          "x": 420,
+          "y": 177
+        }
+      },
+      {
+        "d": "M656 126 L656 250",
+        "id": "e-4",
+        "pill": {
+          "text": "RSS 聚合顺序写",
+          "w": 96,
+          "x": 608,
+          "y": 177
+        }
+      }
+    ],
+    "id": "d-hdfs-shuffle-bottleneck",
+    "level": "L0",
+    "lifecycle": "active",
+    "nodes": [
+      {
+        "badge": "第 1 步 · 存得下",
+        "example": "单机读 100 GB 硬盘要 15 分钟；分布式 100 个 Task 并行读，10 秒读完。",
+        "h": 78,
+        "id": "n-hdfs",
+        "label": "HDFS / OSS 分布式存储",
+        "redline": "红线：千万别存几百万个 100KB 碎小文件，每个文件都会吃掉 NameNode 元数据内存并拖垮并发调度。",
+        "rx": 18,
+        "sub": "128MB 分块 + 多副本",
+        "summary": "把 100 GB 大文件自动切成 ~800 个 128 MB 数据块分散存在几十台机器上（存 3 副本或纠删码防丢），让 100 个任务可以同时并行读取不同数据块。",
+        "title": "分布式分块存储（HDFS / 对象存储 OSS/S3）",
+        "w": 178,
+        "x": 22,
+        "y": 48
+      },
+      {
+        "badge": "第 2 步 · 互不干扰",
+        "example": "`WHERE dt='20261231' AND status=1` 在 Map 阶段就把 80% 无效数据直接扔掉，大幅给下游减负。",
+        "h": 78,
+        "id": "n-map",
+        "label": "Map 阶段 · 各自扫块",
+        "redline": "红线：能提前过滤的 WHERE 条件千万别拖到 JOIN/GROUP BY 之后再过滤。",
+        "rx": 18,
+        "sub": "过滤/裁剪/局部预聚合",
+        "summary": "每个 Map Task 只负责自己那 128 MB 数据块的过滤、列解析和本地预聚合（Map-side Combine），机器之间完全不用通信，加机器速度就线性翻倍。",
+        "title": "Map 阶段（无网络通信的纯并行）",
+        "w": 184,
+        "x": 282,
+        "y": 48
+      },
+      {
+        "badge": "核心性能命门",
+        "example": "1000 个 Map × 1000 个 Reduce 最多产生 100 万次网络连接与随机磁盘小 I/O，极易触发 `FetchFailedException`。",
+        "h": 78,
+        "id": "n-shuffle",
+        "kind": "engine",
+        "label": "Shuffle · 跨机大洗牌",
+        "redline": "红线：优化大数据作业的第一原则就是“能不 Shuffle 就不 Shuffle（Broadcast/Bucket），必须 Shuffle 就先过滤缩量”。",
+        "rx": 18,
+        "sub": "按 Key 重新哈希跨网传输",
+        "summary": "一旦遇到 `GROUP BY / JOIN / DISTINCT / ORDER BY`，相同 Key（如同一个 user_id）必须从全部 100 台机器汇总到同一台 Reduce 节点。这涉及海量磁盘溢写、跨机房网卡打满和频繁 GC，是分布式计算最昂贵的环节。",
+        "title": "Shuffle（写本地盘 + 跨机网络拉取 + 反序列化）",
+        "w": 188,
+        "x": 550,
+        "y": 48
+      },
+      {
+        "badge": "头号线上故障",
+        "example": "空值未过滤直接 Join，上亿条 NULL 记录涌入单 Task 引发 `Exit Code 137` 内存超限被杀。",
+        "h": 82,
+        "id": "n-skew",
+        "label": "Reduce 聚合 · 99% 卡死",
+        "redline": "红线：遇到 99% 停滞必查热点 Key 分布，用 AQE 自动拆倾斜、空值加随机盐或两阶段聚合根治。",
+        "rx": 18,
+        "sub": "热点 Key 压垮单个节点",
+        "summary": "如果某个 Key（比如 `user_id = NULL` 或头部大商家）占了总数据量的 40%，Shuffle 哈希会把它全部砸到唯一 1 个 Reduce 节点上，99 个兄弟干完活干等它一个，甚至直接 OOM 挂掉。",
+        "title": "数据倾斜长尾（99% Task 2 分钟，最后 1 个跑 1 小时）",
+        "w": 188,
+        "x": 282,
+        "y": 250
+      },
+      {
+        "badge": "云原生终极解法",
+        "example": "腾讯 Uniffle 与阿里 Celeborn 在 PB 级 Spark 作业中可将大流量 Shuffle 提速 30% 并根治磁盘打满故障。",
+        "h": 82,
+        "id": "n-rss",
+        "label": "Remote Shuffle (RSS)",
+        "redline": "红线：K8s 弹性混部集群跑百 TB 级 Spark 离线作业，必须引入 RSS 否则 Pod 驱逐会触发级联重算雪崩。",
+        "rx": 18,
+        "sub": "Celeborn / Uniffle 存算解耦",
+        "summary": "把原本写在计算节点本地盘的 Shuffle 中间文件，统一按 Partition 聚合写入独立的 Remote Shuffle 集群，既把随机小 I/O 变成顺序大 I/O，又让 K8s 计算节点彻底无状态，不怕被抢占重算。",
+        "title": "云原生远端 Shuffle 服务（Apache Celeborn / Uniffle）",
+        "w": 188,
+        "x": 550,
+        "y": 250
+      }
+    ],
+    "source_title": "[大数据实战] 第 4 课：分布式存储（HDFS/OSS）与 Shuffle 为什么是大数据性能命门？",
+    "source_url": "primer://lesson-04-distributed-storage-shuffle",
+    "stages": [
+      {
+        "active_edges": [
+          "e-1"
+        ],
+        "active_nodes": [
+          "n-hdfs",
+          "n-map"
+        ],
+        "case_study": "MaxCompute 官方案例中单分区 3,607 个小文件合并成 19 个大文件后，存储直降 86% 且扫描提速数倍。",
+        "desc": "单机硬盘存不下、也读不动百 TB 数据。HDFS/OSS 把文件切成 128MB 标准块分散存到几十台机器上，为后续几百个 CPU 核心同时开工打下基础。",
+        "engineering_point": "小文件太多（<64MB）会破坏分块机制，让任务把时间全浪费在打开文件和问元数据上。",
+        "title": "1. 分布式分块：把 100GB 大文件拆成 128MB 积木"
+      },
+      {
+        "active_edges": [
+          "e-2"
+        ],
+        "active_nodes": [
+          "n-map",
+          "n-shuffle"
+        ],
+        "case_study": "Spark SQL 把小维表改成 Broadcast Join 后，彻底消除 100GB 级跨机洗牌，耗时从 25 分钟降到 2 分钟。",
+        "desc": "只要 SQL 里写了 GROUP BY / JOIN / DISTINCT，原本各自干活的机器就必须跨网络大交换数据（Shuffle）：写磁盘、走网卡、再读盘，一次大 Shuffle 常常吃掉作业 70% 以上时间。",
+        "engineering_point": "小表用 MapJoin/Broadcast 直接跳过 Shuffle；大表先过滤无效行和列再进 Shuffle。",
+        "title": "2. 性能分水岭：为什么 Shuffle 是大数据头号瓶颈"
+      },
+      {
+        "active_edges": [
+          "e-3"
+        ],
+        "active_nodes": [
+          "n-shuffle",
+          "n-skew"
+        ],
+        "case_study": "电商订单按 user_id 关联时未过滤未登录游客的空值，单 Task 吃进 8000 万行直接 OOM 崩溃。",
+        "desc": "Shuffle 按 Key 哈希分配下游节点。一旦存在海量 NULL 空值或超级大户，99 个节点 2 分钟干完活，剩下 1 个节点被塞进 50% 数据硬扛 1 小时甚至内存溢出挂掉。",
+        "engineering_point": "治理倾斜三板斧：过滤/打散空值 -> 开启 Spark AQE 自动拆倾斜 -> 两阶段加盐局部聚合。",
+        "title": "3. 99% 卡死真相：热点 Key 倾斜压垮单个 Reduce"
+      },
+      {
+        "active_edges": [
+          "e-4"
+        ],
+        "active_nodes": [
+          "n-shuffle",
+          "n-rss"
+        ],
+        "case_study": "腾讯开源 Uniffle 与阿里开源 Celeborn 均已在 PB 级生产集群稳定承接大规模离线 Spark 任务。",
+        "desc": "传统 Shuffle 把中间文件存在计算节点本地盘，K8s 弹性节点磁盘小又容易被抢占。现代大厂改用 Celeborn/Uniffle 独立 Shuffle 集群做顺序聚合写入，稳态提速且不怕节点宕机。",
+        "engineering_point": "理解 HDFS 分块 -> Map -> Shuffle 倾斜 -> Remote Shuffle，就拿捏了离线数仓调优 80% 的核心面试题。",
+        "title": "4. 云原生终局：Remote Shuffle（Celeborn/Uniffle）存算解耦"
+      }
+    ],
+    "sub_tags": [
+      "Spark 离线调优与防倾斜",
+      "存算分离与云原生调度",
+      "集群高可用、多活与灾备"
+    ],
+    "subtitle": "L0 核心原理图解：看懂 100GB 文件如何切块并行算、为什么 90% 的大数据慢任务都死在 Shuffle 跨机洗牌与热点倾斜",
+    "title": "分布式存储（HDFS/OSS）分块读写与 Shuffle 网络洗牌命门图解",
+    "topic": "离线数仓建模与调优",
+    "vendor": "大数据实战学院",
+    "vendor_id": "primer",
+    "viewBox": "0 0 760 396",
+    "week_key": "2026-W53"
+  }
+]

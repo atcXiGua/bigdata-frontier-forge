@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>热点并发圈人缺乏排队机制，导致 Doris 资源占满与重复算力浪费 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="Doris 见查询就全速猛跑，遇热点集中圈人瞬间占满集群互相拖死；记住：先做优先级排队逐一放行，重复基础条件提前预合并。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-4edacc1c.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="热点并发圈人缺乏排队机制，导致 Doris 资源占满与重复算力浪费" />
+  <meta property="og:description" content="Doris 见查询就全速猛跑，遇热点集中圈人瞬间占满集群互相拖死；记住：先做优先级排队逐一放行，重复基础条件提前预合并。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-4edacc1c.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"热点并发圈人缺乏排队机制，导致 Doris 资源占满与重复算力浪费","description":"Doris 见查询就全速猛跑，遇热点集中圈人瞬间占满集群互相拖死；记住：先做优先级排队逐一放行，重复基础条件提前预合并。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-4edacc1c.html","inLanguage":"zh-CN","about":"大数据平台架构与成本"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=pitfalls&amp;id=k-4edacc1c">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">大数据平台架构与成本</span><span class="badge">L2</span><span class="badge">Apache 开源与中文社区</span></div>
+        <h1>热点并发圈人缺乏排队机制，导致 Doris 资源占满与重复算力浪费</h1>
+        <div class="summary"><strong>一句话看懂：</strong>Doris 见查询就全速猛跑，遇热点集中圈人瞬间占满集群互相拖死；记住：先做优先级排队逐一放行，重复基础条件提前预合并。</div>
+        <h2>故障现象</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">一旦遇到集中营销活动或突发热点事件，多名运营同时在后台预估多个人群包，集群计算节点资源在短时间内被全部占满，所有人的预估与圈选任务相互阻塞拖慢，导致整体营销与定向投放链路受阻；同时海量重复基础条件被反复扫描聚合，吞吐下降且缓存存储成本攀升。</p></div></div>
+        <h2>底层根因</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">直觉上多个运营各自圈人互不影响，但 Doris 引擎的执行特点是尽可能用最快速度吃满硬件资源去跑完每一条 SQL，而整套计算集群（6 节点 64 核 256G BE、3 节点 FE）的总算力存在上限。当集中运营动作或突发热点来袭，多路包含上百个条件的圈选查询同时涌入，BE（负责存储与计算的后端节点）算力会瞬间被全部占满，引发任务间严重相互干扰与整体阻塞；加之不同业务人员填写的数百个条件往往存在大量相似的基础特征组合，反复全量重算白白耗尽计算资源；若同时未将离线触达与承载 10 万 QPS（每秒查询请求数，衡量并发压力）的 Redis 在线缓存做好隔离，还会造成不必要的在线存储资源浪费。</p></div></div>
+        <h2>架构解法</h2><div class="card"><div class="md-prose"><p class="md-p">先止血（应急操作）：1）在 DMP 任务运维层立即开启请求排队与并发管控，按业务优先级逐一放行人群包圈选任务，阻断热点突发期多任务同时抢占资源；2）人工梳理各运营团队高频重复勾选的相似基础条件，提前做预合并并注册为派生特征供直接复用。再根治（长期架构改造与可迁移方法）：1）构建 DAG（有向无环图，定义任务先后依赖）调度与计算资源管理层，封装底层执行细节并实施优先级排队，保障高优热点运营任务有序出包；2）建设定期扫描与 SQL Parser（SQL 语法树解析与重写工具）机制，自动解析线上圈选 SQL 中的高频重复聚合条件，后台预合成 Bitmap 注册为派生特征，并在下次圈选提交时自动将数十个原子特征改写替换为单个派生特征，削减重复计算；3）实施读写与存储分层隔离：由 Doris 承载后台交互圈选，10 万 QPS 在线高并发接口由 Redis 独立扛流且仅写入少数广告定向结果包；只需发 Push 或短信的批推人群包全部下沉到 HDFS 或对象存储离线交付，释放宝贵的在线内存。</p></div></div>
+        <h2>反模式警示</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">将多个业务团队的 DMP 操作前台直接放行并发向 Doris 提交人群预估与圈选 SQL，既不在调度层做任务排队与优先级隔离，也不对跨团队反复勾选的数百个相似基础条件做预聚合复用；若同时把只需批量发 Push 和短信的人群包也导出写入高成本在线缓存，更会加剧底层资源紧张。</p></div></div>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://juejin.cn/post/7119050438527156255" target="_blank" rel="noopener noreferrer">知乎：基于 Apache Doris 的千亿级 DMP 标签平台架构建设实践 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：如果大家用过 Doris 的话，就会知道 Doris 会使用最快的速度完成每一个 SQL 的执行。因此在进行人群预估时就需要做好排队的速度，否则突然有一波运营动作或热点事件时，可能会出现预估出多个人群包的状况并把所有资源都占满，这样都会互相受到影响，所以就需要通过任务运维进行资源的优先级排队，逐一执行相关人群包的圈选工作。</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=pitfalls&amp;id=k-4edacc1c">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

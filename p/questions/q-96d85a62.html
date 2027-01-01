@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>十万 QPS 实时投放与千亿级圈选并存时如何设计低成本分层存储架构 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="让重型分析引擎专注做千亿标签的幕后海选，只把最后挑出的名单发给内存缓存去扛十万并发，批量短信名单直接写网盘，绝不让昂贵内存替全量数据买单。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-96d85a62.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="十万 QPS 实时投放与千亿级圈选并存时如何设计低成本分层存储架构" />
+  <meta property="og:description" content="让重型分析引擎专注做千亿标签的幕后海选，只把最后挑出的名单发给内存缓存去扛十万并发，批量短信名单直接写网盘，绝不让昂贵内存替全量数据买单。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-96d85a62.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"十万 QPS 实时投放与千亿级圈选并存时如何设计低成本分层存储架构","description":"让重型分析引擎专注做千亿标签的幕后海选，只把最后挑出的名单发给内存缓存去扛十万并发，批量短信名单直接写网盘，绝不让昂贵内存替全量数据买单。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-96d85a62.html","inLanguage":"zh-CN","about":"大数据平台架构与成本"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-96d85a62">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">大数据平台架构与成本</span><span class="badge">L2</span><span class="badge">Apache 开源与中文社区</span></div>
+        <h1>十万 QPS 实时投放与千亿级圈选并存时如何设计低成本分层存储架构</h1>
+        <div class="summary"><strong>一句话看懂：</strong>让重型分析引擎专注做千亿标签的幕后海选，只把最后挑出的名单发给内存缓存去扛十万并发，批量短信名单直接写网盘，绝不让昂贵内存替全量数据买单。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">某日活亿级内容平台的 DMP（数据管理与人群运营平台）需要同时服务三类截然不同的流量：一是广告实时竞价与信息流定向提权接口，承受 10 万 QPS 且要求 S 级稳定性，不能出现抖动；二是运营与销售前台，需支持 250 万标签的实时检索、1,100 亿标签记录的圈选分析；三是 Push 与短信触达系统，需要批量拉取百万人群包。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><p class="md-p">① <strong>业务痛在哪与真实约束</strong>：核心矛盾在于极高在线并发与海量冷热特征存储成本的冲突。在线广告引擎和信息流每次请求都要立即查出“某用户命中了哪些人群包”，10 万 <code class="inline-code">QPS（每秒查询请求数）</code> 容不得毫秒级以外的抖动；而后台画像又包含 1,100 亿条用户标签记录与每日 2TB 的数据导入，还要随时应对热点事件下多名运营同时跑重查询带来的资源风暴。</p><p class="md-p">② <strong>直觉常规做法为什么会翻车</strong>：常见误区有两个极端：一是试图把用户全量标签直接灌入 Redis，让在线服务现算标签逻辑——1,100 亿标签塞进内存不仅成本爆炸，而且在业务层做多表关联实时计算极易打挂线上链路；二是让 Doris 既承接前台圈人洞察，又直接对广告引擎提供 10 万 QPS 的高并发点查——一旦运营遇到热点事件并发圈选人群，重分析 SQL 瞬间吃满集群算力，就会直接拖垮 S 级核心投放接口。</p><p class="md-p">③ <strong>架构破局与权衡取舍</strong>：采用“读写隔离、热结果进缓存、离线名单沉冷存、算力排队护航”的分层架构。权衡核心是不在在线层保留全量特征，也不把离线全量触达任务塞进高价缓存：在线接口只消费“算好的结果集（人群包命中关系）”，圈选逻辑全部下沉到 OLAP 引擎；同时按消费端时效诉求分流产出物，并用任务队列管住突发资源争抢。</p><p class="md-p">④ <strong>硬核落地与量化收益</strong>：整体划分四层专库专用：第一，标签检索层用 ElasticSearch 承载 250 万离散标签枚举，通过 <code class="inline-code">Bulk Load（批量离线直导写入）</code> 实现毫秒级关键词搜标签加购物车；第二，圈选计算层由 6 节点 Apache Doris 承担所有 1,100 亿级核心标签存储、人群预估、圈选与对比洞察；第三，高并发投放层用 Redis 仅存储已圈选确定的人群包 ID 与用户命中结果，实际存放体量极小却稳稳扛住 10 万 QPS 与多机缓存高可用要求（后台配置元数据则由 MySQL 与 TiDB 承载）；第四，批量触达与流控层，对仅用于发 Push 或短信的人群包直接导出至 HDFS 或对象存储，大幅释放 Redis 内存开销；同时在计算运维层引入优先级队列对 Doris 圈选 SQL 排队调度，防止热点运营动作瞬间占满全集群资源造成业务互扰。</p></div></div>
+        <h2>核心得分点</h2><ul><li>将“全量特征圈选”与“高并发人群包命中查询”彻底解耦，Redis 只存最终人群包结果而不存千亿原始标签</li><li>按消费场景分流输出介质：实时竞价/推荐走 Redis 扛 10 万 QPS，Push/短信等批量触达走 HDFS 或对象存储降本</li><li>专库专用分工：ES 承接 250 万标签枚举检索，Doris 承接千亿级 OLAP 圈选与洞察，TiDB/MySQL 承接元数据</li><li>针对 Doris 竭尽全力执行单 SQL 的特性，通过运维优先级队列限制并发圈选，防止热点操作打满集群资源</li></ul>
+        <h2>面试高频追问</h2><ol><li>当运营频繁修改或下线某个正在投放的人群包时，如何保证 Doris 写入 Redis 的人群包切换过程不出现数据空窗或 10 万 QPS 接口读脏数据？</li><li>如果广告主或站内运营同时在线上积累了上万个历史人群包，Redis 的存储容量与单 Key 大小该如何做淘汰治理？</li><li>信息流推荐侧有时不仅需要知道“命中哪个人群包”，还要求实时特征（如近 5 分钟互动行为）生效，这套架构如何承接毫秒级或秒级新特征？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://juejin.cn/post/7119050438527156255" target="_blank" rel="noopener noreferrer">知乎：基于 Apache Doris 的千亿级 DMP 标签平台架构建设实践 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：该接口当前承载了 10 万 qps...Redis 的主要目的是用来扛高并发，实际的存放量很少...如果只需要提供人群包来发布推送和短信等的业务就不需要写到 Redis 之中，这样可以大量释放存储并写到离线存储上...就需要通过任务运维进行资源的优先级排队，逐一执行相关人群包的圈选工作。</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-96d85a62">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

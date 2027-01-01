@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>基于 Fluss 与 Paimon 的流湖一体 Union Read 边界对齐与历史分区主键点查架构设计 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="Fluss 热流加 Paimon 冷湖做统一读取时，通过对齐水位边界与分区裁剪，避免查实时带扫全湖、让主键点查和流批查询都保持高效。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-fd8e5869.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="基于 Fluss 与 Paimon 的流湖一体 Union Read 边界对齐与历史分区主键点查架构设计" />
+  <meta property="og:description" content="Fluss 热流加 Paimon 冷湖做统一读取时，通过对齐水位边界与分区裁剪，避免查实时带扫全湖、让主键点查和流批查询都保持高效。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-fd8e5869.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"基于 Fluss 与 Paimon 的流湖一体 Union Read 边界对齐与历史分区主键点查架构设计","description":"Fluss 热流加 Paimon 冷湖做统一读取时，通过对齐水位边界与分区裁剪，避免查实时带扫全湖、让主键点查和流批查询都保持高效。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-fd8e5869.html","inLanguage":"zh-CN","about":"湖仓一体架构"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-fd8e5869">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">湖仓一体架构</span><span class="badge">L3</span><span class="badge">Apache 开源与中文社区</span></div>
+        <h1>基于 Fluss 与 Paimon 的流湖一体 Union Read 边界对齐与历史分区主键点查架构设计</h1>
+        <div class="summary"><strong>一句话看懂：</strong>Fluss 热流加 Paimon 冷湖做统一读取时，通过对齐水位边界与分区裁剪，避免查实时带扫全湖、让主键点查和流批查询都保持高效。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">某大型电商平台基于 Fluss + Paimon + Doris 构建流批一体实时订单宽表，既要查询最新秒级订单状态变更与删除，又要保障历史过期分区订单的在线主键点查。当前热存成本过高且完整主键点查因触发全表扫描或扫湖导致吞吐仅个位数到数十 QPS，亟需流湖统一查询与点查路径重构。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><ol class="md-list md-ol"><li>流湖边界对齐（Union Read）：Fluss 按 Bucket 划分有序日志并维护 Offset。Tiering 服务将历史数据写入 Paimon 并提交湖快照时，会一并记录每个 Bucket 已落湖的 Offset 边界。Doris FE 联合选定湖快照与各 Bucket 的 Offset 边界，BE 从 Paimon 读取边界内的历史数据、从 Fluss 读取边界之后的实时日志。同一逻辑表中各 Bucket 独立在各自边界衔接，避免重复读取或遗漏未落湖数据；对于主键表，读取路径还需将后续 Changelog 的更新（如订单状态由 NEW 变为 PAID）及删除语义合并到基线快照上。</li><li>主键点查规划（Lookup Planning）：原 Doris 5.0 JNI 路径面对完整主键等值过滤时仍会触发全表扫描，8 客户端压测仅约 4 lookups/s。引入 Lookup Planning 识别主键谓词并直连 Fluss Key Store 后，JNI 路径即提升至约 1,836 lookups/s，原生读取器进一步达到约 1,943 lookups/s。</li><li>冷热分级点查与成本权衡：为控制热存储成本，Fluss 过期策略会将旧分区从实时存储淘汰而仅保留在 Paimon 湖中。原 Union Read 扫湖方案处理过期分区点查仅约 56 lookups/s；原型架构将活跃分区直发 Fluss Key Store（约 1,934 lookups/s），将过期分区请求路由至表内 __historical__ 分区，由 Fluss 服务查询 Paimon 本地 Lookup 文件，使过期分区点查恢复至约 1,957 lookups/s，在降低热存成本的同时守住高并发点查 SLA。</li></ol></div></div>
+        <h2>核心得分点</h2><ul><li>Paimon 快照提交时同步记录各 Bucket 的 Offset 边界，保证 Union Read 流湖拼接不重不漏</li><li>主键表查询需在基线快照之上归并后续 Changelog 更新与删除，确保返回每条主键的最新状态</li><li>Lookup Planning 将完整主键谓词直连 Fluss Key Store，8 客户端并发点查吞吐从 4/s 提至 1943/s</li><li>过期分区通过 __historical__ 路由查询 Paimon 本地 Lookup 文件，点查吞吐从 56/s 恢复至 1957/s</li></ul>
+        <h2>面试高频追问</h2><ol><li>如果各 Bucket 的 Tiering 落湖进度不一致导致边界 Offset 不同，Doris FE 和 BE 如何协同保证单次查询的快照一致性？</li><li>支持历史分区点查并依赖 Paimon 本地 Lookup 文件后，会引入哪些额外的磁盘空间或索引构建开销，与全量热存相比如何权衡？</li><li>当 SQL 仅提供联合主键的部分前导列而非完整主键条件时，Lookup Planning 应当如何准确识别并回退到扫描路径？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://doris.apache.org/blog/apache-doris-fluss-native-arrow-reader/" target="_blank" rel="noopener noreferrer">How Apache Doris optimizes Apache Fluss reads: from JNI conversion to native Arrow batches ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：When the tiering service commits a Paimon lake snapshot, it also records the offset up to which each bucket&#x27;s data has reached the lake. Doris uses the lake snapshot and its associated offset boundaries together.</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-fd8e5869">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

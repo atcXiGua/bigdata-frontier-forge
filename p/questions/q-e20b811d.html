@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>商家交易回撤与冷热一体查询：如何用 Doris 替代重状态流计算加 Redis | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="就像用带自动修正账本的智能柜台接单，新单退单直接在账本对应格子里改数，历史与今日合并查账一次搞定。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-e20b811d.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="商家交易回撤与冷热一体查询：如何用 Doris 替代重状态流计算加 Redis" />
+  <meta property="og:description" content="就像用带自动修正账本的智能柜台接单，新单退单直接在账本对应格子里改数，历史与今日合并查账一次搞定。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-e20b811d.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"商家交易回撤与冷热一体查询：如何用 Doris 替代重状态流计算加 Redis","description":"就像用带自动修正账本的智能柜台接单，新单退单直接在账本对应格子里改数，历史与今日合并查账一次搞定。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-e20b811d.html","inLanguage":"zh-CN","about":"OLAP 引擎与查询加速"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-e20b811d">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">OLAP 引擎与查询加速</span><span class="badge">L2</span><span class="badge">美团技术团队</span></div>
+        <h1>商家交易回撤与冷热一体查询：如何用 Doris 替代重状态流计算加 Redis</h1>
+        <div class="summary"><strong>一句话看懂：</strong>就像用带自动修正账本的智能柜台接单，新单退单直接在账本对应格子里改数，历史与今日合并查账一次搞定。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">外卖商家端需要查看每个用户的历史累计下单数以发放营销优惠，同时运营和业务分析需要统计订单实时成交情况。该场景有两个核心难题：一是数据既有 T+1 的历史积累，又要求体现今天实时的下单变化；二是订单存在多状态流转与回撤需求，例如用户 10 点下单、13 点取消，业务希望在 10 点对应的统计口径中减掉该取消单。随着商家数量和查询体量上升，如何设计兼顾低成本、回撤准确性与查询灵活性的引擎与表结构方案？</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><p class="md-p">① 业务痛点与真实约束：业务交易分析对象一定是批量的，且交易库通过事务不断更新状态，分析时既要精准反映 10 点下单、13 点取消这类跨小时回撤，又要将历史长周期存量与今日实时增量无缝融合给商家侧并发查询，单纯看局部或延迟过长都会导致发券口径出错。<br />② 直觉常规做法为什么会翻车：如果用纯流式计算在内存里保留订单全周期状态来做排序与多表合流对齐，随着业务量增长会极度消耗内存和 CPU；若硬加上传统 Lambda 架构（离线实时双路独立架构），需要维护离线与实时两套存储和查询拼接逻辑，商家量上来后逻辑复杂度与运维成本急剧上升；而把结果写入 Redis（常用内存键值缓存数据库）这类 KV 存储（按键值对快速点查的存储）只适合固定主键点查，面对复杂多维分析时捉襟见肘。<br />③ 架构破局与权衡取舍：将复杂状态排序还原与冷热数据汇总从流计算和业务应用层剥离，统一收敛至具备存储与高并发计算能力的实时 OLAP 引擎（联机分析处理数据库）。流链路只负责稳定把明细数据实时写入引擎，把状态覆盖、增量预聚合和冷热分区合并交给存储计算一体的 MPP（大规模并行处理引擎）处理。<br />④ 硬核落地与收益：在具体实现上采用 Doris（实时多维分析型数据库）承担核心角色：首先针对 Binlog（数据库底层变更日志）状态变更与回撤难题，利用 Doris 的 Unique 模型（按主键覆盖保留最新状态）或聚合模型（写入时预合并指标的模型）直接承接实时明细写入，无需在 Flink（有状态分布式流计算引擎）中维护昂贵的大状态与复杂排序逻辑即可自动完成业务状态还原，再通过汇总层物理表或逻辑视图输出衍生计算；其次针对历史下单数加今日实时下单数诉求，在 Doris 中设计统一分区表，划分历史分区与今日分区——历史分区由离线任务批量写入 T+1（次日产出的离线数据周期）数据，今日分区由实时链路持续写入当日增量指标，查询侧只需一次简单聚合查询即可同时拿到历史与实时准确结果，大幅降低了实时计算资源消耗。</p></div></div>
+        <h2>核心得分点</h2><ul><li>把状态还原交给存储模型：利用 Doris Unique 模型或聚合模型天然解决 Binlog 状态变更与跨时间回撤计算。</li><li>流入库简化链路职责：流计算只负责清洗解构并稳定实时入库，避免在流引擎中做高开销的多流 Sort 与 Join。</li><li>单表分区实现冷热一体：通过“历史分区（离线 T+1）+ 今日分区（实时写入）”架构，在引擎层低成本实现 Lambda 融合查询。</li><li>兼顾复用与多维查询：相比 Redis 等 KV 存储只能点查，MPP OLAP 引擎支持物理汇总与逻辑视图，灵活响应衍生分析需求。</li></ul>
+        <h2>面试高频追问</h2><ol><li>当今日分区在跨天零点切换到历史分区时，离线 T+1 回刷与实时流写入之间如何衔接，避免统计出现重复或空窗？</li><li>如果交易场景中需要把订单主表、优惠明细表和配送表多表关联后再做状态回撤，Doris 宽表拼接与流式预 Join 该如何取舍？</li><li>在千万级商家高频并发点查用户历史下单数的场景下，仅靠 OLAP 汇总查询是否存在 QPS 瓶颈，是否需要额外加一层缓存？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://tech.meituan.com/2021/08/26/Data-Warehouse-in-meituan-waimai.html" target="_blank" rel="noopener noreferrer">美团外卖实时数仓建设实践 | 美团 · 技术团队 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：业务状态改变，需要在历史的某个点将值变更，这种场景用流计算的成本非常大，OLAP模式可以很好的解决这个问题。...我们可以在Doris里设计一个分区表，一个是历史分区，一个是今日分区，历史分区可以通过离线的方式生产，今日指标可以通过实时的方式计算，写到今日分区里，查询的时候进行一个简单的汇总。</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-e20b811d">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

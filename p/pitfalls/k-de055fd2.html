@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Spark SQL 读取外部更新的 Parquet 表未执行 REFRESH TABLE，或全局误开 mergeSchema=true 引发脏读与 Driver 元数据风暴 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="Hive 刚跑完重刷了分区，Spark 查出来却还是昨天的数据甚至直接报文件找不到；或者为了省事全局开了 schema 合并，导致所有大表查询启动变龟速。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-de055fd2.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="Spark SQL 读取外部更新的 Parquet 表未执行 REFRESH TABLE，或全局误开 mergeSchema=true 引发脏读与 Driver 元数据风暴" />
+  <meta property="og:description" content="Hive 刚跑完重刷了分区，Spark 查出来却还是昨天的数据甚至直接报文件找不到；或者为了省事全局开了 schema 合并，导致所有大表查询启动变龟速。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-de055fd2.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Spark SQL 读取外部更新的 Parquet 表未执行 REFRESH TABLE，或全局误开 mergeSchema=true 引发脏读与 Driver 元数据风暴","description":"Hive 刚跑完重刷了分区，Spark 查出来却还是昨天的数据甚至直接报文件找不到；或者为了省事全局开了 schema 合并，导致所有大表查询启动变龟速。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-de055fd2.html","inLanguage":"zh-CN","about":"离线数仓建模与调优"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=pitfalls&amp;id=k-de055fd2">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">离线数仓建模与调优</span><span class="badge">L1</span><span class="badge">Apache 开源与中文社区</span></div>
+        <h1>Spark SQL 读取外部更新的 Parquet 表未执行 REFRESH TABLE，或全局误开 mergeSchema=true 引发脏读与 Driver 元数据风暴</h1>
+        <div class="summary"><strong>一句话看懂：</strong>Hive 刚跑完重刷了分区，Spark 查出来却还是昨天的数据甚至直接报文件找不到；或者为了省事全局开了 schema 合并，导致所有大表查询启动变龟速。</div>
+        <h2>故障现象</h2><div class="md-wrap"><div class="md-prose"><ol class="md-list md-ol"><li>长驻 Spark ThriftServer / Notebook 查询刚刚被 Hive <code class="inline-code">INSERT OVERWRITE</code> 覆盖的 Parquet 表时，返回旧数据或抛 <code class="inline-code">FileNotFoundException</code>。</li><li>集群把 <code class="inline-code">spark.sql.parquet.mergeSchema</code> 设为全局 <code class="inline-code">true</code> 后，读取数千个 Parquet 文件的作业规划阶段卡死数分钟甚至 Driver OOM。</li></ol></div></div>
+        <h2>底层根因</h2><div class="md-wrap"><div class="md-prose"><ol class="md-list md-ol"><li>Spark SQL 开启 <code class="inline-code">convertMetastoreParquet</code> 后会<strong>缓存 Parquet 文件路径与元数据</strong>，绕过 Hive SerDe 提速；当 Hive 或外部工具直接替换了底层文件时，缓存不会自动感知变更。</li><li><code class="inline-code">mergeSchema=true</code> 强制 Driver 在读取前遍历并解析全部 Parquet 文件的 Footer 元数据进行结构合并，文件数上万时产生剧烈元数据 I/O 与内存开销。</li></ol></div></div>
+        <h2>架构解法</h2><div class="card"><div class="md-prose"><ol class="md-list md-ol"><li><strong>跨引擎写后必刷新</strong>：外部作业更新 Parquet 表后，在 Spark 消费侧显式执行 <code class="inline-code">REFRESH TABLE db.tbl;</code>（或通过元数据事件 Hook 自动触发）。</li><li><strong>严禁全局开启 <code class="inline-code">mergeSchema</code></strong>：保持集群默认 <code class="inline-code">spark.sql.parquet.mergeSchema=false</code>，仅对确认发生过列演进的单次读取任务加 <code class="inline-code">.option(&quot;mergeSchema&quot;, &quot;true&quot;)</code>。</li><li><strong>读子目录配 <code class="inline-code">basePath</code></strong>：直接读某个分区子路径时必须指定 <code class="inline-code">basePath</code> 防止分区列悄悄消失。</li></ol></div></div>
+        <h2>反模式警示</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">在集群默认配置里打开 <code class="inline-code">spark.sql.parquet.mergeSchema=true</code> 试图“一劳永逸”兼容列变更，且多引擎混写同一张 Parquet 表时从不刷新 Spark 侧缓存。</p></div></div>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://spark.apache.org/docs/latest/sql-data-sources-parquet.html" target="_blank" rel="noopener noreferrer">Apache Spark SQL 官方文档：Parquet 数据源分区发现与元数据管理 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：Since schema merging is a relatively expensive operation, and is not a necessity in most cases, we turned it off by default starting from 1.5.0.</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=pitfalls&amp;id=k-de055fd2">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

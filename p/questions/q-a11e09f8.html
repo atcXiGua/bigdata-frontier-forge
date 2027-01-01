@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>腾讯游戏 ABetterChoice 全球 A/B 测试平台多云湖仓架构：如何在跨云（TBDS + AWS/Azure/GCP）上用单份湖数据消除专有数仓冗余？ | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="一款同时服务腾讯内部和海外游戏工作室的商业 A/B 平台，如果每个客户都维护一套昂贵专有数仓和宽表管道，成本直接爆炸；腾讯改用“一份开放数据湖 + StarRocks 统一计算 + 本地 Data Cache”完美破局。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-a11e09f8.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="腾讯游戏 ABetterChoice 全球 A/B 测试平台多云湖仓架构：如何在跨云（TBDS + AWS/Azure/GCP）上用单份湖数据消除专有数仓冗余？" />
+  <meta property="og:description" content="一款同时服务腾讯内部和海外游戏工作室的商业 A/B 平台，如果每个客户都维护一套昂贵专有数仓和宽表管道，成本直接爆炸；腾讯改用“一份开放数据湖 + StarRocks 统一计算 + 本地 Data Cache”完美破局。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-a11e09f8.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"腾讯游戏 ABetterChoice 全球 A/B 测试平台多云湖仓架构：如何在跨云（TBDS + AWS/Azure/GCP）上用单份湖数据消除专有数仓冗余？","description":"一款同时服务腾讯内部和海外游戏工作室的商业 A/B 平台，如果每个客户都维护一套昂贵专有数仓和宽表管道，成本直接爆炸；腾讯改用“一份开放数据湖 + StarRocks 统一计算 + 本地 Data Cache”完美破局。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-a11e09f8.html","inLanguage":"zh-CN","about":"大数据平台架构与成本"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-a11e09f8">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">大数据平台架构与成本</span><span class="badge">L2</span><span class="badge">腾讯大数据</span></div>
+        <h1>腾讯游戏 ABetterChoice 全球 A/B 测试平台多云湖仓架构：如何在跨云（TBDS + AWS/Azure/GCP）上用单份湖数据消除专有数仓冗余？</h1>
+        <div class="summary"><strong>一句话看懂：</strong>一款同时服务腾讯内部和海外游戏工作室的商业 A/B 平台，如果每个客户都维护一套昂贵专有数仓和宽表管道，成本直接爆炸；腾讯改用“一份开放数据湖 + StarRocks 统一计算 + 本地 Data Cache”完美破局。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">腾讯游戏 A/B 实验平台从内部工具升级为面向全球工作室的商业化多云 SaaS（同时跑在腾讯云 TBDS 与 AWS/Azure/GCP 上），面临专有数仓导入贵、宽表僵化、跨云多湖格式并存的架构难题。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><h4 class="md-h md-h3">1. 内部框架走向全球 SaaS 的四重架构难题</h4><p class="md-p">腾讯游戏 A/B 实验平台 <strong>ABetterChoice</strong>（服务王者荣耀、PUBG Mobile、育碧等大作）在从内部系统升级为跨云商业化 SaaS 时遇到四大瓶颈：</p><ol class="md-list md-ol"><li><strong>强依赖专有数仓加速</strong>：必须先把实验日志导入专有数仓才能查，数据链路长、新鲜度差、治理成本高。</li><li><strong>复杂多表 JOIN 能力弱</strong>：为了规避引擎 Join 性能差，被迫提前拍扁成刚性宽表，实验维度一变就要重跑全链路。</li><li><strong>跨云与异构湖格式</strong>：内部跑在腾讯云 <strong>TBDS</strong>（Iceberg）上，海外独立工作室分散在 AWS / Azure / GCP 上使用 <strong>Databricks Delta Lake</strong>。</li><li><strong>存储费用随客户线性暴涨</strong>：多副本保存在昂贵的数仓节点本地盘，商业化毛利被吃光。</li></ol><h4 class="md-h md-h3">2. 腾讯多云湖仓统一架构设计</h4><ul class="md-list md-ul"><li><strong>存储层全面拥抱开放对象存储 + 开放表格式</strong>：内部对接腾讯云 TBDS + Apache Iceberg，海外公有云对接 Delta Lake，<strong>所有 SQL 分析只守着湖上唯一一份数据（Single Copy）</strong>，彻底砍掉下游专有数仓导入管道。</li><li><strong>计算层统一为 StarRocks 湖仓引擎</strong>：<ul class="md-list md-ul"><li>依靠 CBO 优化器与分布式高效 <strong>JOIN</strong> 能力，直接按星型模型动态关联实验分流表与行为指标表，摆脱宽表预拼接枷锁；</li><li>启用 <strong>StarRocks Data Cache</strong> 缓存对象存储热数据块，消除跨网络读对象存储的延迟抖动，实现高并发低延迟 Ad-hoc 实验归因查询。</li></ul></li></ul><h4 class="md-h md-h3">3. 核心架构价值</h4><p class="md-p">一套开源 SQL 计算标准横跨腾讯云与海外三大公有云，<strong>存储全面下沉至低成本对象存储</strong>，上层实验指标分析代码高度复用，同步兼顾跨国数据合规要求。</p></div></div>
+        <h2>核心得分点</h2><ul><li>剖析从内部数仓走向跨云 SaaS 面临的专有数仓绑定、宽表僵化、多湖格式与存储成本四大瓶颈</li><li>阐述“单份开放湖数据（Iceberg/Delta Lake）+ 统一计算层（StarRocks）+ 本地 Data Cache”解耦架构</li><li>说明强分布式 JOIN 能力如何替代脆弱的宽表预拼接，提升 A/B 实验多维下钻灵活性</li></ul>
+        <h2>面试高频追问</h2><ol><li>跨云架构中启用 StarRocks Data Cache 缓存 Iceberg/Delta Lake 数据块时，底层文件被 Compaction 重写后如何保证缓存一致性？</li><li>A/B 测试平台对海量实验指标做即席多维下钻时，星型模型动态 Join 相比预计算宽表在什么数据规模下需要引入异步物化视图？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://www.starrocks.io/blog/tencents-abetterchoice-platform-unifies-all-sql-workloads-on-the-data-lakehouse/" target="_blank" rel="noopener noreferrer">腾讯游戏 ABetterChoice 全球 A/B 测试平台多云湖仓架构实践 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：Additionally, the Tencent team selected StarRocks as its data lakehouse query engine for Delta Lake and Apache Iceberg which enabled all query workloads to run on one copy of data on the data lake.</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-a11e09f8">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

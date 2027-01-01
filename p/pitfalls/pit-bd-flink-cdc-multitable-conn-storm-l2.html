@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>数百张 MySQL 表各自独立起 Flink CDC 作业直连业务库，触发 Binlog Dump 带宽与连接数打满事故 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="几十上百张表各自起独立 CDC 任务直连 MySQL，会重复拉取整库 Binlog 瞬间打满从库网卡，应改用整库复用连接同步。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/pit-bd-flink-cdc-multitable-conn-storm-l2.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="数百张 MySQL 表各自独立起 Flink CDC 作业直连业务库，触发 Binlog Dump 带宽与连接数打满事故" />
+  <meta property="og:description" content="几十上百张表各自起独立 CDC 任务直连 MySQL，会重复拉取整库 Binlog 瞬间打满从库网卡，应改用整库复用连接同步。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/pit-bd-flink-cdc-multitable-conn-storm-l2.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"数百张 MySQL 表各自独立起 Flink CDC 作业直连业务库，触发 Binlog Dump 带宽与连接数打满事故","description":"几十上百张表各自起独立 CDC 任务直连 MySQL，会重复拉取整库 Binlog 瞬间打满从库网卡，应改用整库复用连接同步。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/pit-bd-flink-cdc-multitable-conn-storm-l2.html","inLanguage":"zh-CN","about":"Flink 实时计算与流批一体"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=pitfalls&amp;id=pit-bd-flink-cdc-multitable-conn-storm-l2">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">Flink 实时计算与流批一体</span><span class="badge">L3</span><span class="badge">Apache 开源与中文社区</span></div>
+        <h1>数百张 MySQL 表各自独立起 Flink CDC 作业直连业务库，触发 Binlog Dump 带宽与连接数打满事故</h1>
+        <div class="summary"><strong>一句话看懂：</strong>几十上百张表各自起独立 CDC 任务直连 MySQL，会重复拉取整库 Binlog 瞬间打满从库网卡，应改用整库复用连接同步。</div>
+        <h2>故障现象</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">实时团队陆续上线 80 个单表 Flink CDC 同步任务后，在线核心 MySQL 从库网卡出站带宽飙至 10Gbps 满载、主从复制延迟突破 20 分钟，连带影响业务读接口超时。</p></div></div>
+        <h2>底层根因</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">MySQL Binlog 是按实例全局落盘的，每个独立 CDC 客户端都会让 MySQL 服务器重复读取并发送全实例 Binlog 流再由客户端过滤——80 个任务等于把同一份 Binlog 重复发了 80 遍！</p></div></div>
+        <h2>架构解法</h2><div class="card"><div class="md-prose"><ol class="md-list md-ol"><li>强规范严禁直连主库，统一走专享只读从库或 Binlog 代理；2）使用 Flink CDC Pipeline / 整库同步合并为 <strong>1 条实例级共享 Binlog 连接</strong>，统一采集后写入 Kafka 或 Paimon 湖仓，再由下游各业务作业按需消费，将数据库网络压力压降 98%。</li></ol></div></div>
+        <h2>反模式警示</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">一表一作业直接配置独立 <code class="inline-code">mysql-cdc</code> 连接器，甚至直连在线交易主库。</p></div></div>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://nightlies.apache.org/flink/flink-cdc-docs-stable/docs/connectors/flink-sources/mysql-cdc/" target="_blank" rel="noopener noreferrer">Apache Flink CDC 官方文档：MySQL CDC Connector（无锁并发增量快照与 Source 复用） ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：每条独立 MySQL CDC 连接都会在服务端拉起专属 Binlog Dump 线程全量传输整库日志流；百表各自建连会成倍放大网卡出站流量并拖垮业务数据库。</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=pitfalls&amp;id=pit-bd-flink-cdc-multitable-conn-storm-l2">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

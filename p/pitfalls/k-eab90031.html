@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LEFT OUTER JOIN 把左表分区过滤条件误写在 ON 子句里，触发全表上千历史分区全扫描 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="写 LEFT JOIN 时顺手把主表的 a.ds=&#x27;20261231&#x27; 塞进了 ON 后面，结果任务跑了几个小时还刷出天价扫描账单。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-eab90031.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="LEFT OUTER JOIN 把左表分区过滤条件误写在 ON 子句里，触发全表上千历史分区全扫描" />
+  <meta property="og:description" content="写 LEFT JOIN 时顺手把主表的 a.ds=&#x27;20261231&#x27; 塞进了 ON 后面，结果任务跑了几个小时还刷出天价扫描账单。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-eab90031.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"LEFT OUTER JOIN 把左表分区过滤条件误写在 ON 子句里，触发全表上千历史分区全扫描","description":"写 LEFT JOIN 时顺手把主表的 a.ds='20261231' 塞进了 ON 后面，结果任务跑了几个小时还刷出天价扫描账单。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-eab90031.html","inLanguage":"zh-CN","about":"离线数仓建模与调优"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=pitfalls&amp;id=k-eab90031">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">离线数仓建模与调优</span><span class="badge">L1</span><span class="badge">阿里云 / MaxCompute &amp; Flink</span></div>
+        <h1>LEFT OUTER JOIN 把左表分区过滤条件误写在 ON 子句里，触发全表上千历史分区全扫描</h1>
+        <div class="summary"><strong>一句话看懂：</strong>写 LEFT JOIN 时顺手把主表的 a.ds=&#x27;20261231&#x27; 塞进了 ON 后面，结果任务跑了几个小时还刷出天价扫描账单。</div>
+        <h2>故障现象</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">一条看似简单的单日订单关联维表 SQL 突然从 2 分钟暴涨到 1 小时以上，LogView 显示扫描量达到数十 TB；执行 <code class="inline-code">EXPLAIN</code> 发现左表 <code class="inline-code">Data source</code> 枚举了全量 1,770 个历史分区，而非当天单个分区。</p></div></div>
+        <h2>底层根因</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">SQL 语义规定 <code class="inline-code">LEFT OUTER JOIN</code> 必须无条件保留左表所有行，<code class="inline-code">ON</code> 子句仅用于决定右表能否匹配上，<strong>不能过滤左表本身</strong>。因此当左表分区条件 <code class="inline-code">a.ds = &#x27;20261231&#x27;</code> 写在 <code class="inline-code">ON</code> 中时，优化器只能对右表做分区剪裁，左表被迫全表扫描所有历史分区；同理，<code class="inline-code">FULL OUTER JOIN</code> 把分区条件放 <code class="inline-code">ON</code> 会让两表全失效。</p></div></div>
+        <h2>架构解法</h2><div class="card"><div class="md-prose"><ol class="md-list md-ol"><li><strong>主表分区条件移到 <code class="inline-code">WHERE</code></strong>：将 <code class="inline-code">a.ds = &#x27;${bizdate}&#x27;</code> 放在最外层 <code class="inline-code">WHERE</code>，或提前在子查询里过滤两张表的分区后再关联。</li><li><strong>上线前强制 <code class="inline-code">EXPLAIN</code></strong>：检查 <code class="inline-code">TableScan</code> 输出的分区列表是否只剩目标日期。</li><li><strong>关闭全表扫描豁免</strong>：生产项目保持 <code class="inline-code">odps.sql.allow.fullscan=false</code> 默认保护，防止误扫几千个分区导致费用事故。</li></ol></div></div>
+        <h2>反模式警示</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">把左右两表的日期分区条件全部堆进 <code class="inline-code">LEFT OUTER JOIN ... ON a.id = b.id AND a.ds = &#x27;${bizdate}&#x27; AND b.ds = &#x27;${bizdate}&#x27;</code>，且手动开了 <code class="inline-code">odps.sql.allow.fullscan=true</code> 绕过平台拦截。</p></div></div>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://www.alibabacloud.com/help/en/maxcompute/user-guide/check-whether-partition-pruning-is-effective" target="_blank" rel="noopener noreferrer">阿里云 MaxCompute 官方文档：分区剪裁有效性评估与失效排查 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：The plan shows that the data source of the left table scans all 1,770 partitions... a full table scan is performed on the left table, while partition pruning is effective for the right table.</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=pitfalls&amp;id=k-eab90031">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

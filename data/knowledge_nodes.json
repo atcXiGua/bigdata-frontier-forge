@@ -1,0 +1,912 @@
+[
+  {
+    "deep_mechanism": "### 1. 大数据改造的“守恒不变量”验收范式\n任何性能优化（加盐打散、MiniBatch、CDC Upsert、小文件合并、物化视图改写）如果破坏了数据正确性就是线上 P0 事故。生产级验收必须建立三维不变量门禁：\n1. **完整性守恒**：`Count(输入有效单) == Count(实时主窗口) + Count(迟到侧输出流)`；\n2. **度量值守恒**：优化前后 `SUM(pay_amount)`（定点数 `DECIMAL` 严禁用浮点 `DOUBLE` 防精度漂移！）差值严格为 `0.00`；\n3. **幂等重放不变性**：故障注入重复投递同一批事件流 $N$ 次后，最终落地主键表行数与总额恒定不变。\n\n### 2. 多租户 OLAP 防雪崩三道防线\n`前端规则拦截（SQL Block Rule 禁无分区扫全表）` → `单查询硬熔断（exec_mem_limit + query_timeout 杀超限长尾）` → `集群舱壁隔离（Workload Group 限制 Ad-hoc 最多使用 25% CPU 与 30% 内存，核心大屏独占高优保底队列）`。",
+    "failure_modes": [
+      {
+        "fix": "排查字段类型是否误用了二进制浮点数 `FLOAT / DOUBLE`！二进制浮点累加亿次必然产生 IEEE-754 舍入误差；所有金额与费率计算必须全链路强制使用定点高精度 **`DECIMAL(18, 2)`（或以“分”为单位的 `BIGINT` 整数）**。",
+        "issue": "流批金额对账时明明没有丢单，但几十亿笔订单汇总后实时与离线总金额总是相差几块钱（如 `0.37` 元）。"
+      },
+      {
+        "fix": "仅靠事后超时救不了瞬间并发洪峰！必须前置 `SQL_BLOCK_RULE`（基于 `cardinality` 扫描行数预估在毫秒级规划期直接拒单）+ Workload Group **`max_concurrency` 并发排队队列**（如限制 Ad-hoc 同时最多执行 15 条，其余在 FE 轻量排队）。",
+        "issue": "配了 `query_timeout = 30s`，但 300 个分析师同时点刷新提交巨型慢查询时，集群在前 5 秒内就已经全体内存打满宕机，根本撑不到 30 秒超时回收。"
+      }
+    ],
+    "id": "kn-data-reconciliation-guardrails",
+    "key_terms": [
+      {
+        "plain": "算完账不能凭感觉说“差不多了”，必须拿入口和出口的总笔数、总金额做硬核减法对账，差额必须严格等于 0。",
+        "tech": "在流批跨层（实时 ADS + 迟到侧流 vs 离线 T+1 ODS/DWD）或转换前后（加盐/Compaction 前后）校验总行数、核心金额 `SUM` 与主键哈希异或 Checksum 零偏差。",
+        "term": "Deterministic Reconciliation（确定性守恒对账）"
+      },
+      {
+        "plain": "在查询进车间干活前先安检，凡是不带日期分区硬扫几十亿行或笛卡尔积的夺命 SQL，当场退回并提示补上时间范围。",
+        "tech": "在 OLAP FE 解析/规划层基于正则或扫描上限（`partition_num`、`tablet_num`、`cardinality` 扫描行数阈值）直接拒绝高危慢 SQL 下发到 BE 执行。",
+        "term": "SQL Block Rule（危险查询熔断规则）"
+      },
+      {
+        "plain": "把急诊手术室（核心大屏）和普通体检区（自助拉数）的医生与内存彻底分家，体检排队再长也抢不走急诊一分算力。",
+        "tech": "按查询特征（用户、库表、预估开销）将核心大屏、ETL 导入与即席 BI 路由至不同资源池，施加硬性 `cpu_weight`、`mem_limit` 与最大并发队列。",
+        "term": "Resource Group / Workload Group（负载资源组隔离）"
+      }
+    ],
+    "path_count": 3,
+    "plain_analogy": {
+      "body": "生产大数据平台要同时守住“账不能错”和“集群不能崩”两条命脉：\n- **跨层确定性对账（DQC 平账门禁）**：不管中间经过了多少道加盐拆分、迟到侧流还是小文件合并，就像银行把总账拆给几十个柜台分算，最后收工时「主账 + 补录专窗账 + 异常隔离账」加起来必须跟入口原始底账一分一厘完全相等，差一分钱就熔断告警不准发版出报表；\n- **SQL Block Rule + Resource Group（防跳闸空气开关）**：开放自助查询就像允许租户随便插电器，必须装两道开关——第一道拦住“不带日期直接拉十年全表明细”的违规电炉（SQL 熔断拦截），第二道给自助探索单分一个最多只占 20% 电力的独立电箱（Resource Group），就算里面短路跳闸，隔壁老板盯着的实时核心大屏依然灯火通明。",
+      "title": "银行日终总分账平账铁律与商场大功率电器独立空气开关"
+    },
+    "scenario_count": 7,
+    "summary": "以跨流批/跨步骤的行数与金额守恒断言（DQC 对账门禁）守住数据零误差底线，并用 SQL 熔断规则（Block Rule）与资源组（Resource Group）阻断慢查询雪崩。",
+    "title": "跨层确定性数据对账与慢查询资源隔离护栏",
+    "topic": "数据治理与资产安全",
+    "tradeoffs": [
+      {
+        "cost_or_risk": "Hard Gate 偶遇上游迟到未封账会推迟下游报表产出，需搭配明确的封账水位时间（Cutoff Time）与迟到修账侧流",
+        "option": "严格零偏差阻塞发布（Hard Gate） vs 阈值容忍告警（Soft Alert）",
+        "when_to_use": "财务清结算、Compaction 合并、倾斜加盐改造必须设 0.00% Hard Gate；跨端埋点曝光统计与日志流量大盘可设 0.1%~0.5% Soft Alert"
+      },
+      {
+        "cost_or_risk": "硬内存上限会让部分超限 Ad-hoc 大查询直接报错终止，需配套引导用户收窄分区或走异步离线导出通道",
+        "option": "Workload Group 硬内存上限隔离 vs 软权重共享",
+        "when_to_use": "CPU 采用软权重（空闲时允许借用提效，繁忙时瞬间收回），内存（Memory）必须设硬上限防止单条大 HashJoin 把整个 BE 节点拖进 OOM 崩溃"
+      }
+    ],
+    "used_in_scenarios": [
+      {
+        "angle": "实时主口径 + 迟到侧流与离线 T+1 全量底表的确定性守恒对账门禁",
+        "path_id": "path-flink-streaming",
+        "path_title": "实时数仓与流计算（Flink）：从大屏丢数对不上账到高吞吐幂等生产架构",
+        "scenario_id": "sc-flink-1",
+        "scenario_title": "大促实时大屏成交额总比离线 T+1 少 5%：乱序事件迟到、Watermark 水位线与侧输出流修账",
+        "stage": "S1",
+        "stage_label": "0→1 乱序修账闭环",
+        "why_needed": "用自动化行数与 DECIMAL 金额平账公式锁死 0.00% 漏算底线。"
+      },
+      {
+        "angle": "注入 TaskManager 重启重放的端到端总笔数与佣金金额守恒验收门禁",
+        "path_id": "path-flink-streaming",
+        "path_title": "实时数仓与流计算（Flink）：从大屏丢数对不上账到高吞吐幂等生产架构",
+        "scenario_id": "sc-flink-3",
+        "scenario_title": "MySQL CDC 双流 Join 维表变更与故障重启重放，导致下游 OLAP 指标翻倍虚高",
+        "stage": "S3",
+        "stage_label": "10→100 幂等一致性深水",
+        "why_needed": "上线前用混沌重放实验与业务从库底账做 100% 确定性平账验证。"
+      },
+      {
+        "angle": "拆流 UNION ALL 与两阶段去盐合并前后的全局总行数与金额守恒断言",
+        "path_id": "path-lakehouse-olap",
+        "path_title": "离线湖仓与 OLAP 性能治理：从凌晨跑批卡死 99% 到十万小文件与亚秒级点查治理",
+        "scenario_id": "sc-olap-1",
+        "scenario_title": "核心数仓任务凌晨卡在 99% 两小时后 OOM（199 个分片 1 分钟跑完，唯独 1 个分片卡死）：热点 Key 数据倾斜治理",
+        "stage": "S1",
+        "stage_label": "0→1 根治 99% 倾斜卡死",
+        "why_needed": "加盐与拆流极易写漏分支或误做二次 `AVG`，必须靠自动化守恒断言锁死零误差。"
+      },
+      {
+        "angle": "Compaction 重写前后全表记录数与核心度量值 Checksum 100% 守恒校验门禁",
+        "path_id": "path-lakehouse-olap",
+        "path_title": "离线湖仓与 OLAP 性能治理：从凌晨跑批卡死 99% 到十万小文件与亚秒级点查治理",
+        "scenario_id": "sc-olap-2",
+        "scenario_title": "流式分钟级入湖半年堆积 50 万个 KB 级小文件，查询扫元数据直接卡死、对象存储请求费暴增",
+        "stage": "S2",
+        "stage_label": "1→10 湖仓十万小文件治理",
+        "why_needed": "确保大规模文件重写与快照过期清理绝不误删任何一条有效业务数据。"
+      },
+      {
+        "angle": "SQL_BLOCK_RULE 事前拦截夺命全表扫、Workload Group 资源硬隔离与精确 UV 零误差校验",
+        "path_id": "path-lakehouse-olap",
+        "path_title": "离线湖仓与 OLAP 性能治理：从凌晨跑批卡死 99% 到十万小文件与亚秒级点查治理",
+        "scenario_id": "sc-olap-3",
+        "scenario_title": "开放自助看板后 300+ 并发查询瞬间打满 StarRocks / Doris 集群 CPU，慢 SQL 雪崩拖垮核心大屏",
+        "stage": "S3",
+        "stage_label": "10→100 高并发 OLAP 亚秒级治理",
+        "why_needed": "为开放自助查询装上空气开关与防爆舱壁，彻底杜绝单条烂 SQL 拖垮核心经营大屏。"
+      },
+      {
+        "angle": "单连通分量最大点数与日增 OneID 突变比例的 DQC 发布前阻断门禁",
+        "path_id": "path-user-profiling-cdp",
+        "path_title": "用户画像与全域营销圈人（A 路线深度打磨 + B 路线联动）：从 ID 割裂与大宽表卡死到亿级秒级圈人",
+        "scenario_id": "sc-cdp-1",
+        "scenario_title": "一个咖啡馆 Wi-Fi 把十万顾客合并成“同一个人”：ID-Mapping 度数剪枝连通分量与全局连续字典",
+        "stage": "S1",
+        "stage_label": "0→1 跨端认人与连续发号",
+        "why_needed": "即使上游突然混入脏测试号，也能在推下游前把超级节点事故拦截在离线层。"
+      },
+      {
+        "angle": "WAP 影子分区原子切换、覆盖率环比波动强阻断与自动回退保底",
+        "path_id": "path-user-profiling-cdp",
+        "path_title": "用户画像与全域营销圈人（A 路线深度打磨 + B 路线联动）：从 ID 割裂与大宽表卡死到亿级秒级圈人",
+        "scenario_id": "sc-cdp-3",
+        "scenario_title": "上游漏报差点错发百万活动券 & 凌晨全量刷缓存打抖线上：WAP 波动熔断与 A→B 增量压缩同步",
+        "stage": "S3",
+        "stage_label": "10→100 质量熔断与 B 路线联动",
+        "why_needed": "从架构层面彻底杜绝上游静默漏报引发的百万级发错券资损事故。"
+      }
+    ]
+  },
+  {
+    "deep_mechanism": "### 1. 为什么 `COUNT(DISTINCT)` 是分布式引擎的头号性能杀手？\n普通 `SUM/COUNT` 满足天然可加性，各节点本地先聚合成 1 行再汇总；而朴素 `COUNT(DISTINCT user_id)` 无法直接把“周一 UV 100 万 + 周二 UV 120 万”相加（因为有跨天复购重叠用户），必须将**所有原始明细 `user_id` Shuffle 传输并驻留内存去重**。\n\n### 2. 物化视图 + `BITMAP_UNION` 赋予精确去重“可加性”\n当预聚合物化视图存储 `(dt, hour, province, BITMAP_HASH/TO_BITMAP(user_id) AS uv_bm)` 后：\n- 查任意单小时省 UV：直接读 1 行 `BITMAP_COUNT(uv_bm)`；\n- 查跨 30 天全国总 UV：只需扫描 `30 × 24 × 34 ≈ 2.4 万行` 轻量聚合行执行 `BITMAP_UNION_COUNT(uv_bm)`，扫描数据块从 **100 亿行明细骤降至 2 万行预聚合块（裁剪率 > 99.9%）**，300 并发下 CPU 依然低于 20%！",
+    "failure_modes": [
+      {
+        "fix": "RoaringBitmap 压缩效率高度依赖整数**局部稠密连续**！对雪花 ID 或字符串 UUID，必须先通过 Hive/Spark/StarRocks **Global Dictionary（全局连续自增字典表）** 映射为 `1..N` 连续整数后再入 `BITMAP_UNION`。",
+        "issue": "直接把随机分布的 64 位雪花算法长整型 ID（高 32 位全不相同）塞进 32 位或未对齐的 Bitmap，导致每个桶只有 1 个元素，内存不仅没省反而暴涨 OOM。"
+      },
+      {
+        "fix": "按三步逐项排查：1) 底表刚写入新分区而 Async MV 尚未刷新，默认严格一致性拒绝过期 MV（可按业务容忍度设 `mv_rewrite_staleness_second = 300`）；2) 查询 `WHERE` 或 `GROUP BY` 引用了 MV 中未包含的维度列导致无法上卷补偿；3) 明细写了 `COUNT(DISTINCT uid)`，需在 MV 定义中用 `bitmap_union(to_bitmap(uid))` 并开启 `enable_materialized_view_rewrite = true`。",
+        "issue": "精心建好了异步物化视图，但线上 BI 查询 `EXPLAIN` 发现根本没命中透明改写，依然在硬扫百亿底表。"
+      }
+    ],
+    "id": "kn-materialized-view-bitmap",
+    "key_terms": [
+      {
+        "plain": "前台业务 SQL 原封不动，数据库引擎自己认出“这道题我有现成的半成品答案”，自动抄近道秒回结果。",
+        "tech": "CBO 优化器在解析查询 AST/执行计划时，自动校验候选物化视图的分区新鲜度、谓词补偿与聚合上卷等价性，无需业务修改一行 SQL 即可路由至预聚合层。",
+        "term": "Transparent Query Rewrite（透明查询改写）"
+      },
+      {
+        "plain": "人少时记名单、人多时画格子、连号时只记起止号，把几千万用户的精确去重名单压缩进几 MB，还能跨天任意合并去重。",
+        "tech": "按高 16 位分桶，桶内自适应切换有序数组（稀疏 <4096 元素）、64KB 位图（稠密）或行程编码（RLE 连续段），具备严格可加性（支持跨时间/跨维度 `OR` 上卷合并）。",
+        "term": "RoaringBitmap（高效分块压缩位图）"
+      },
+      {
+        "plain": "先把又长又散的身份证/UUID 字符串换成从 1 开始的紧凑学号，防止号码太散把位图拆成满地碎片。",
+        "tech": "将非整数高基数字符串（如 36 位 UUID / 设备号 String）确定性映射为连续紧凑的 64/32 位整型 ID，满足 RoaringBitmap 对连续整数空间的压缩前提。",
+        "term": "Global Dictionary（全局字典编码）"
+      },
+      {
+        "plain": "连几 MB 位图都不想存且允许 1% 左右误差的非财务运营趋势大盘，用几 KB 就能极速估出大概人数。",
+        "tech": "基于哈希前导零分布的概率基数统计算法，固定仅占数 KB 内存即可估算十亿级基数，标准误差约 0.8%~2%。",
+        "term": "HLL（HyperLogLog 近似去重）"
+      }
+    ],
+    "path_count": 3,
+    "plain_analogy": {
+      "body": "老板每隔 5 秒刷新看板问“过去 7 天全国及各省总共有多少独立买过东西的用户（UV）”：\n- **现场扫明细 `COUNT(DISTINCT user_id)`**：每次提问都把 7 天 100 亿张小票搬出来塞进一个超大哈希表挨个比对重名，300 个人同时刷新直接把内存和 CPU 榨干；\n- **RoaringBitmap 位图花名册**：给每个用户编个整数座位号（1 号~1 亿号），来过就在对应格子涂黑（只占几 MB 压缩位图）；求 7 天总去重人数，只需把 7 张透明格子纸叠在一起看总共有几个黑格（`BITMAP_UNION_COUNT` 位或运算），10 毫秒秒出且 100% 精确不差一人；\n- **透明物化视图改写**：业务 BI 工具写的还是查底表的老 SQL，优化器（CBO）看一眼发现旁边已经有按小时算好的位图汇总表，自动悄悄把查询拐到小汇总表上。",
+      "title": "提前印好的各省考勤打卡花名册位图 vs 每次临时点几亿人名"
+    },
+    "scenario_count": 4,
+    "summary": "用预计算异步物化视图（Async MV）透明劫持百亿明细聚合查询，配合 RoaringBitmap 压缩位图将跨维度精确 UV 去重从现场全表 Hash 转化为毫秒级位运算并集。",
+    "title": "物化视图透明改写与 RoaringBitmap 高基数去重",
+    "topic": "OLAP 引擎与查询加速",
+    "tradeoffs": [
+      {
+        "cost_or_risk": "RoaringBitmap 需整型 ID（UUID 字符串需先走全局字典映射，否则体积膨胀）；HLL 原生支持任意类型且极省内存，但有 ~1% 固有统计误差",
+        "option": "RoaringBitmap 精确去重 vs HyperLogLog (HLL) 近似去重",
+        "when_to_use": "计费结算、AB 实验核心转化率等要求 100% 零误差场景必选 RoaringBitmap；亿级曝光漏斗粗看趋势且零改造成本可选 HLL / `APPROX_COUNT_DISTINCT`"
+      },
+      {
+        "cost_or_risk": "同步 Rollup 会增加每次底表写入的构建开销；Async MV 与写入解耦且支持分区级增量刷新，但存在秒~分钟级刷新延迟（需配 `query_rewrite_consistency` 策略）",
+        "option": "同步物化视图（Rollup） vs 异步物化视图（Async MV）",
+        "when_to_use": "单表确定性高频上卷且要求与底表强一致实时可见用同步 Rollup；多表 Join 宽表预聚合或湖仓外表加速必用 Async MV"
+      }
+    ],
+    "used_in_scenarios": [
+      {
+        "angle": "用 RoaringBitmap 64 位压缩位图替代千万级 user_id MapState 明细精确去重",
+        "path_id": "path-flink-streaming",
+        "path_title": "实时数仓与流计算（Flink）：从大屏丢数对不上账到高吞吐幂等生产架构",
+        "scenario_id": "sc-flink-2",
+        "scenario_title": "流量洪峰下 Checkpoint 频繁超时失败，反压（Backpressure）一路顶死上游 Kafka 消费",
+        "stage": "S2",
+        "stage_label": "1→10 高吞吐破反压",
+        "why_needed": "将大促全天精确 UV 状态内存从数十 GB 压降至百 MB 级，消除大状态序列化卡顿。"
+      },
+      {
+        "angle": "倾斜场景下高基数 `COUNT(DISTINCT)` 改写为两阶段分组或 RoaringBitmap 预聚合",
+        "path_id": "path-lakehouse-olap",
+        "path_title": "离线湖仓与 OLAP 性能治理：从凌晨跑批卡死 99% 到十万小文件与亚秒级点查治理",
+        "scenario_id": "sc-olap-1",
+        "scenario_title": "核心数仓任务凌晨卡在 99% 两小时后 OOM（199 个分片 1 分钟跑完，唯独 1 个分片卡死）：热点 Key 数据倾斜治理",
+        "stage": "S1",
+        "stage_label": "0→1 根治 99% 倾斜卡死",
+        "why_needed": "解决 AQE 无法自动拆分单 Key 内千万级去重哈希表的内存溢出痛点。"
+      },
+      {
+        "angle": "透明异步物化视图（Async MV）CBO 查询改写与 RoaringBitmap 可加性精确去重",
+        "path_id": "path-lakehouse-olap",
+        "path_title": "离线湖仓与 OLAP 性能治理：从凌晨跑批卡死 99% 到十万小文件与亚秒级点查治理",
+        "scenario_id": "sc-olap-3",
+        "scenario_title": "开放自助看板后 300+ 并发查询瞬间打满 StarRocks / Doris 集群 CPU，慢 SQL 雪崩拖垮核心大屏",
+        "stage": "S3",
+        "stage_label": "10→100 高并发 OLAP 亚秒级治理",
+        "why_needed": "无需业务改 SQL 即可将 300 并发百亿行现场 Hash 去重转化为几千行预聚合位图并集运算。"
+      },
+      {
+        "angle": "RoaringBitmap 桶内压缩原理、百万分段分治与 Colocate 本地集合运算",
+        "path_id": "path-user-profiling-cdp",
+        "path_title": "用户画像与全域营销圈人（A 路线深度打磨 + B 路线联动）：从 ID 割裂与大宽表卡死到亿级秒级圈人",
+        "scenario_id": "sc-cdp-2",
+        "scenario_title": "2000 列大宽表更新 OOM & 百兆大 Bitmap 跨节点超时：百万分段 Colocate 位图与三模协同秒级圈人",
+        "stage": "S2",
+        "stage_label": "1→10 A路线秒级圈人破局",
+        "why_needed": "吃透位图分桶与分治本地化，才能把亿级 20 条件圈人稳定压在 1.5 秒以内。"
+      }
+    ]
+  },
+  {
+    "deep_mechanism": "### 1. 为什么 Regular 双流 Join + Append Sink 必导致金额翻倍？\n当 MySQL 维表或主表发生一次 `UPDATE`，Debezium/Flink CDC 会拆解为 `-U(旧记录)` 与 `+U(新记录)` 两条消息进入双流 Join 算子：\n- Join 算子收到 `-U` 时会向下游发出一条撤回旧关联结果的 `-U`；收到 `+U` 时再发出新关联结果的 `+U`；\n- 若下游错配为仅支持追加的 Append-only 表（或忽略回撤符号直接 `SUM`），旧值未被扣减、新值又叠加写入，一次更新就翻倍；一旦 Flink 从上一个 Checkpoint 恢复重放最近 1 分钟 Kafka 偏移量，这批数据又被重复累加一次。\n\n### 2. 端到端一致性黄金组合（At-Least-Once 重放 + 确定性主键幂等 = 等效 Exactly-Once）\n相比高延迟的两阶段提交（2PC 事务 Sink 一旦长事务卡死会阻塞下游读取），生产界更推崇**计算层确定性主键生成 + 存储层 Primary Key / Merge-on-Write Upsert + `__DORIS_DELETE_SIGN__` 删除映射**：即使网络重试投递多次，存储引擎按主键去重覆写，天然幂等且秒级可见。",
+    "failure_modes": [
+      {
+        "fix": "强制切到从库（Read Replica）采集，确认 `scan.incremental.snapshot.enabled = true`，将 `scan.incremental.snapshot.chunk.size` 从 8096 调小至 `4096`（宽表可降至 `2048`），并确保分片列（`chunk.key.column`）为均匀分布的有索引字段。",
+        "issue": "Flink CDC 启动全量阶段拉取上亿行 MySQL 大表时，TaskManager 直接 Heap OOM 或把线上主库 I/O 打满。"
+      },
+      {
+        "fix": "检查 Flink Sink Connector 是否开启删除标记透传（如 Doris Stream Load Header `hidden_columns: __DORIS_DELETE_SIGN__`），确保 `-D` 消息映射为删除标记 `1` 而非被静默过滤。",
+        "issue": "上游 MySQL 执行 `DELETE` 删除废单，但下游 Doris/StarRocks 表里该废单依然存在，导致大屏总额比业务库多。"
+      }
+    ],
+    "id": "kn-cdc-changelog-idempotency",
+    "key_terms": [
+      {
+        "plain": "每条流消息自带的“加减符号”：新增、撤回旧账、补上新账、整条作废，少处理 `-U` 和 `-D` 指标必然虚高。",
+        "tech": "Flink Changelog 流的四种行变更类型：INSERT(+I)、UPDATE_BEFORE(-U 撤回旧值)、UPDATE_AFTER(+U 写入新值)、DELETE(-D 删除)。",
+        "term": "RowKind（+I / -U / +U / -D）"
+      },
+      {
+        "plain": "查订单当时的汇率或商户费率，而不是拿今天刚调价后的新费率去倒改昨天已结算的老订单。",
+        "tech": "`FOR SYSTEM_TIME AS OF o.proc_time/rowtime` 关联维表在事实事件发生时刻对应的历史快照版本，避免维表后续变更篡改历史订单口径。",
+        "term": "Temporal Join（时态表关联）"
+      },
+      {
+        "plain": "放弃“来一条塞一条”的盲目追加，改成按唯一业务单号“有则覆盖、删则打标”，重放多少遍结果都一模一样。",
+        "tech": "下游表（如 Doris/StarRocks Primary/Unique Key 表、Paimon/Iceberg 主键表）按确定性业务复合主键执行更新覆写与删除标记映射。",
+        "term": "Idempotent Upsert Sink（幂等更新汇）"
+      },
+      {
+        "plain": "不用锁死线上 MySQL 业务库，把大表切成几万行一小块边读边用 Binlog 修补差额，挂了还能从上一块接着读。",
+        "tech": "Flink CDC 基于主键 Chunk 切片 + 高低水位 Binlog 追赶算法，实现全量扫表阶段无全局读锁、支持断点续传与多并发读取。",
+        "term": "Incremental Snapshot（无锁增量快照）"
+      }
+    ],
+    "path_count": 2,
+    "plain_analogy": {
+      "body": "把订单金额从 100 元改价为 80 元想成会计记账：\n- **忽视 `-U` 回撤且仅 Append（错误做法）**：先记一笔 +100，改价时又记一笔 +80，账面总额变成荒谬的 180 元；遇故障重放一遍更是翻成 360 元；\n- **Changelog 红字冲正（`-U` + `+U`）**：改价时必须成对发出「红字冲销 -100（`-U`）」与「蓝字新账 +80（`+U`）」，抵消后净增 -20，账面精准回到 80 元；\n- **主键幂等 Upsert Sink（按订单号覆写存折）**：下游存储以 `order_id` 为唯一主键，同一订单号不管故障重放覆写 1 次还是 10 次，存折上这一栏永远定格在最终的 80 元。",
+      "title": "银行流水红字冲正与唯一存折账号覆写"
+    },
+    "scenario_count": 4,
+    "summary": "精确解析数据库 Binlog 的 `+I / -U / +U / -D` 四态回撤消息，结合时态表版本对齐与下游业务复合主键 Upsert Sink，实现故障重放不重不漏。",
+    "title": "CDC Changelog 回撤语义与端到端幂等写入",
+    "topic": "Flink 实时计算与流批一体",
+    "tradeoffs": [
+      {
+        "cost_or_risk": "EventTime Temporal Join 需在状态中缓存水位线之前的维表多版本历史，需配合 State TTL 控制内存；Lookup Join 重放历史数据时会发生“时间穿越”",
+        "option": "EventTime Temporal Join vs Lookup Join（实时查外部缓存）",
+        "when_to_use": "对历史口径准确性敏感（如商户佣金率、汇率变更）必须用 Temporal Join；仅需当前最新昵称/标签可用 Lookup Join + LRU Cache"
+      },
+      {
+        "cost_or_risk": "2PC 受限于 Checkpoint 间隔才能提交可见，且挂起事务会阻塞下游；幂等 Upsert 毫秒~秒级可见且恢复极快，但必须设计无碰撞业务主键",
+        "option": "主键 Upsert 幂等写 vs 两阶段提交（2PC Transactional Sink）",
+        "when_to_use": "写入 Doris/StarRocks/Paimon/Hologres 等原生支持主键模型的引擎优先用幂等 Upsert；写入无主键 Kafka/Hive 文件才用 2PC"
+      }
+    ],
+    "used_in_scenarios": [
+      {
+        "angle": "窗口迟到二次触发与侧输出流回补下游时的主键幂等 Upsert 覆写",
+        "path_id": "path-flink-streaming",
+        "path_title": "实时数仓与流计算（Flink）：从大屏丢数对不上账到高吞吐幂等生产架构",
+        "scenario_id": "sc-flink-1",
+        "scenario_title": "大促实时大屏成交额总比离线 T+1 少 5%：乱序事件迟到、Watermark 水位线与侧输出流修账",
+        "stage": "S1",
+        "stage_label": "0→1 乱序修账闭环",
+        "why_needed": "窗口触发 AllowedLateness 重算会吐出修正值，下游若非幂等 Upsert 表会把新旧窗口值叠加翻倍。"
+      },
+      {
+        "angle": "四态 RowKind 回撤语义、无锁增量快照、Temporal Join 锁历史版本与主键 Upsert 幂等",
+        "path_id": "path-flink-streaming",
+        "path_title": "实时数仓与流计算（Flink）：从大屏丢数对不上账到高吞吐幂等生产架构",
+        "scenario_id": "sc-flink-3",
+        "scenario_title": "MySQL CDC 双流 Join 维表变更与故障重启重放，导致下游 OLAP 指标翻倍虚高",
+        "stage": "S3",
+        "stage_label": "10→100 幂等一致性深水",
+        "why_needed": "本场景核心骨架，彻底消灭改价虚高、维表历史穿越与故障重放翻倍三大顽疾。"
+      },
+      {
+        "angle": "CDC Upsert 入湖产生的 Equality/Position Delete 小文件读放大消解",
+        "path_id": "path-lakehouse-olap",
+        "path_title": "离线湖仓与 OLAP 性能治理：从凌晨跑批卡死 99% 到十万小文件与亚秒级点查治理",
+        "scenario_id": "sc-olap-2",
+        "scenario_title": "流式分钟级入湖半年堆积 50 万个 KB 级小文件，查询扫元数据直接卡死、对象存储请求费暴增",
+        "stage": "S2",
+        "stage_label": "1→10 湖仓十万小文件治理",
+        "why_needed": "高频变更入湖若不及时将 Delete 文件与 Data 文件合并（Merge-on-Read -> Compaction），查询性能会断崖下跌。"
+      },
+      {
+        "angle": "实时主键更新底表（Primary/Unique Key）与上层异步物化视图分区级增量刷新的口径一致性",
+        "path_id": "path-lakehouse-olap",
+        "path_title": "离线湖仓与 OLAP 性能治理：从凌晨跑批卡死 99% 到十万小文件与亚秒级点查治理",
+        "scenario_id": "sc-olap-3",
+        "scenario_title": "开放自助看板后 300+ 并发查询瞬间打满 StarRocks / Doris 集群 CPU，慢 SQL 雪崩拖垮核心大屏",
+        "stage": "S3",
+        "stage_label": "10→100 高并发 OLAP 亚秒级治理",
+        "why_needed": "确保底表承接实时 CDC 改价/退单后，物化视图按脏分区精准触发增量重算不留脏账。"
+      }
+    ]
+  },
+  {
+    "deep_mechanism": "### 1. 多并行度 Watermark 对齐（木桶短板法则）\nFlink 下游窗口算子会为每个上游输入通道维护一个 `PartitionWatermark`，算子当前的有效水位线等于**所有活跃上游通道水位线的最小值（`min`）**。只要有一个 Kafka 分区积压或空闲停更，全局水位线就会被短板卡死。\n\n### 2. 窗口触发与三层迟到防线\n- **第一层（有界乱序容忍 `BoundedOutOfOrderness`）**：`Watermark = maxEventTime - outOfOrderness`（通常设 P99 乱序延迟，如 5s~15s），吸收绝大多数常规网络抖动；\n- **第二层（窗口允许迟到 `allowedLateness`）**：水位线越过 `window_end` 首次输出后，窗口状态暂不销毁，直到水位线达到 `window_end + allowedLateness` 才真正 `purge`，期间每来一条迟到数据就触发一次增量更新（Retract/Upsert）；\n- **第三层（侧输出流 `SideOutput`）**：水位线已超过 `window_end + allowedLateness` 后到达的极端离群数据（如弱网离线缓存 30 分钟后补报），直接路由到侧输出流落入 `dwd_late_events` 明细表，由下游 Upsert 修正或分钟级修账任务闭环。",
+    "failure_modes": [
+      {
+        "fix": "在 Source 端强制配置空闲检测（DataStream `WatermarkStrategy.withIdleness(Duration.ofSeconds(30))` 或 Flink SQL `table.exec.source.idle-timeout = '30s'`），将静默超时的分区临时摘出 `min` 对齐。",
+        "issue": "Kafka 扩容或业务低峰导致某几个 Partition 长时间无数据，全局 Watermark 永久停滞在 Long.MIN_VALUE，所有窗口一滴数不出。"
+      },
+      {
+        "fix": "在提取 EventTime 前前置时间戳护栏过滤：若 `event_ts > proc_ts + 300_000`（超前系统时钟 5 分钟以上），将其打标路由至脏数据告警侧流或回退为 `proc_ts`，严禁直接喂给 Watermark 生成器。",
+        "issue": "客户端伪造或异常时钟漂移吐出一条 `2099-01-01` 的未来时间戳，瞬间把 `maxEventTime` 推到未来，后续所有正常订单全部被判为迟到丢弃。"
+      }
+    ],
+    "id": "kn-event-time-watermark",
+    "key_terms": [
+      {
+        "plain": "一个是小票上印的真实付款时间，一个是快递员把小票送到财务室的时间；网络抖动或重放历史数据时，只有按小票时间算账才不会串天。",
+        "tech": "EventTime 取自事件载荷内部的业务发生时间戳（如支付成功毫秒值）；ProcessingTime 取自算子所在机器的本地系统时钟。",
+        "term": "EventTime vs ProcessingTime"
+      },
+      {
+        "plain": "流水线上的“截账进度尺”，尺子推到 10:05:00，就通知所有截止到 10:05:00 的窗口可以开箱算账了。",
+        "tech": "注入数据流的特殊单调递增时间戳标记 W(t)，断言事件时间小于等于 W(t) 的绝大部分数据已到达算子，用于驱动事件时间窗口与定时器触发。",
+        "term": "Watermark（水位线）"
+      },
+      {
+        "plain": "多条车道汇流时，如果某条冷门车道半小时没车，不能让全站所有窗口死等它报进度，超时就先不看它的表。",
+        "tech": "当某个上游 Kafka Partition 超过指定阈值无新事件时，暂时将其排除在下游多并行度最小水位线对齐（min Watermark）计算之外。",
+        "term": "withIdleness（空闲分区摘除）"
+      },
+      {
+        "plain": "关账后的“宽限补录期”和“超期补单专窗”，既不让内存无限期挂着旧窗口，又保证迟到几小时的异常单据一笔不丢。",
+        "tech": "AllowedLateness 允许窗口触发后保留状态等待迟到事件重算并发出更新；超过延迟上限的极晚事件写入侧输出流（OutputTag）单独落盘。",
+        "term": "AllowedLateness & SideOutput"
+      }
+    ],
+    "path_count": 2,
+    "plain_analogy": {
+      "body": "把 10:00~10:05 的滚动窗口想成一趟 10:05 准点计费的班车：\n- **ProcessingTime（按进站刷卡时间算）**：乘客在路上堵车 2 分钟，10:06 才跑进站，被硬算进下一班车，导致 10:05 班次人数永远对不上售票底账；\n- **Watermark（迟到容忍广播）**：车站看大伙普遍晚 10 秒，于是等到表走到 10:05:10 才宣布 10:05 班次发车结算；\n- **AllowedLateness + SideOutput（补登与改签专窗）**：发车后 1 分钟内跑来的乘客还能追加修正本班人数；超过 1 分钟才到的极晚乘客不再堵着站台不关门，而是走旁边的「人工改签通道（SideOutput）」单独登记并追补进总账。",
+      "title": "高铁末班车发车广播与改签兜底窗口"
+    },
+    "scenario_count": 3,
+    "summary": "以业务真实发生时间（EventTime）替代机器处理时间，通过单调递增的 Watermark 衡量乱序进度，并用 AllowedLateness + SideOutput 构成零丢数三道防线。",
+    "title": "事件时间、Watermark 水位线与迟到兜底机制",
+    "topic": "Flink 实时计算与流批一体",
+    "tradeoffs": [
+      {
+        "cost_or_risk": "所有正常窗口的首次出数延迟硬性增加 120s；不增加状态保留个数，但实时大屏秒级体验丧失",
+        "option": "增大 Watermark 乱序容忍度（如从 5s 拉大到 120s）",
+        "when_to_use": "业务对大屏产出延迟不敏感（分钟级可接受），且下游 Sink 不支持回撤更新（仅支持 Append）"
+      },
+      {
+        "cost_or_risk": "窗口状态在 RocksDB 中多存活 60s（状态体积增加），且下游 OLAP 表必须使用主键 Upsert 模型承接修正流",
+        "option": "短 Watermark（5s）+ AllowedLateness（60s）+ Upsert Sink",
+        "when_to_use": "既要求秒级首次上屏，又要求吸收 1 分钟内跨基站迟到流量（大促实时 GMV 标准范式）"
+      },
+      {
+        "cost_or_risk": "需额外维护一条侧流落表与对账合并逻辑，换取窗口内存有界与账务 100% 闭合",
+        "option": "叠加 SideOutput 极晚侧流 + 异步修账",
+        "when_to_use": "金融/交易对账要求 100% 零丢数，且存在移动端断网数十分钟后重连补报的长尾数据"
+      }
+    ],
+    "used_in_scenarios": [
+      {
+        "angle": "EventTime 提取、有界乱序 Watermark、withIdleness 与三层迟到兜底",
+        "path_id": "path-flink-streaming",
+        "path_title": "实时数仓与流计算（Flink）：从大屏丢数对不上账到高吞吐幂等生产架构",
+        "scenario_id": "sc-flink-1",
+        "scenario_title": "大促实时大屏成交额总比离线 T+1 少 5%：乱序事件迟到、Watermark 水位线与侧输出流修账",
+        "stage": "S1",
+        "stage_label": "0→1 乱序修账闭环",
+        "why_needed": "从根源上解决跨窗口网络抖动串窗与极晚数据被静默丢弃导致的流批对账偏差。"
+      },
+      {
+        "angle": "双流 EventTime Temporal Join 依赖左右流 Watermark 对齐驱动版本清理与触发",
+        "path_id": "path-flink-streaming",
+        "path_title": "实时数仓与流计算（Flink）：从大屏丢数对不上账到高吞吐幂等生产架构",
+        "scenario_id": "sc-flink-3",
+        "scenario_title": "MySQL CDC 双流 Join 维表变更与故障重启重放，导致下游 OLAP 指标翻倍虚高",
+        "stage": "S3",
+        "stage_label": "10→100 幂等一致性深水",
+        "why_needed": "时态表必须依托双流单调推进的 Watermark 才知道何时安全释放过期的历史费率版本。"
+      },
+      {
+        "angle": "流式入湖依靠 Watermark 感知历史小时/日期分区封账（Partition Commit）触发冷分区合并",
+        "path_id": "path-lakehouse-olap",
+        "path_title": "离线湖仓与 OLAP 性能治理：从凌晨跑批卡死 99% 到十万小文件与亚秒级点查治理",
+        "scenario_id": "sc-olap-2",
+        "scenario_title": "流式分钟级入湖半年堆积 50 万个 KB 级小文件，查询扫元数据直接卡死、对象存储请求费暴增",
+        "stage": "S2",
+        "stage_label": "1→10 湖仓十万小文件治理",
+        "why_needed": "以水位线安全界定哪些分区已不再有主流量写入，避免与实时热写频繁争抢乐观锁。"
+      }
+    ]
+  },
+  {
+    "deep_mechanism": "### 1. 小文件的两大制造源头公式\n`每日新增文件数 = (每日 Commit 次数) × (写入算子并发度) × (单批次触达活跃分区数)`。\n例如：Flink 1 分钟一次 Checkpoint（1440 次/天）× 32 并发 × 同时写 10 个省份子分区 = **每天产出 46 万个几 KB 的碎片文件**！\n\n### 2. 源头控流 + 后台异步治理双轮闭环\n- **源头控流**：废除 `dt/hour/province` 过度三级细粒度物理分区（退回 `dt` 一级分区，把 `province` 放进文件内 Sort Key 靠列存 MinMax 索引裁剪），并在写入 Sink 前按分区键执行 `DISTRIBUTE BY` / Paimon Bucket Hash 收拢；\n- **读写无锁解耦**：流式高频写与后台 Compaction 并发提交新 Snapshot 时，若流式作业包含 Row-level Delete（Upsert）易触发乐观锁 `ValidationException` 冲突；生产上将 Compaction 拆为独立调度任务，优先合并**已封账冷分区**，对热分区采用 Paimon Dedicated Compaction Job 或限制单次合并窗口范围。",
+    "failure_modes": [
+      {
+        "fix": "`rewrite_data_files` 采用写时复制生成新 Parquet 文件，老的 50 万个小文件仍挂在旧 Snapshot 名下！必须在 Compaction 流水线后紧跟 `expire_snapshots`（如保留最近 24~72 小时快照）与 `remove_orphan_files`（清理失败任务遗留的未引用孤儿文件）。",
+        "issue": "运维凌晨跑完 `CALL system.rewrite_data_files(...)` 后，查询确实快了 10 倍，但第二天收到对象存储容量暴涨 100% 的账单告警。"
+      },
+      {
+        "fix": "在 Compaction 的 `WHERE` 条件中避开正在高频改写的最近 10~30 分钟热窗口，或采用 Apache Paimon 的独立 `compact` 专用协调作业（通过 Bucket 级串行合并规避双写冲突）。",
+        "issue": "Flink 实时 Upsert 写 Iceberg 表期间，外部 Spark 并发跑全表 Compaction 导致 Flink Checkpoint 提交频繁报 `ValidationException` 乐观锁冲突重启。"
+      }
+    ],
+    "id": "kn-lakehouse-compaction",
+    "key_terms": [
+      {
+        "plain": "几百 MB 的有效数据散成几十万个芝麻大的文件，光列目录和挨个打开关上就花掉 95% 的查询时间。",
+        "tech": "单文件远小于列存推荐块大小（如 < 1MB vs 目标 128MB~512MB），导致 NameNode 内存耗尽或 S3/OSS `GET/HEAD` 请求延迟与计费指数级恶化，且列存字典/RLE 压缩失效。",
+        "term": "Small Files Problem（小文件综合症）"
+      },
+      {
+        "plain": "把同一格抽屉里的几百个半空小盒子倒出来，重新按顺序装满几个标准大收纳箱。",
+        "tech": "如 Iceberg `rewrite_data_files` 将同分区内零散小 Parquet/ORC 文件按目标体积（如 256MB）合并重写为紧凑大文件，可同步执行 Z-Order/Sort 聚簇排序。",
+        "term": "Bin-packing Compaction（装箱合并）"
+      },
+      {
+        "plain": "合并完只是换了新目录，老碎文件还留着防有人查历史；不跑快照过期清理，磁盘占用反而会翻倍！",
+        "tech": "Compaction 只生成指向新大文件的新 Snapshot 元数据，旧小文件仍被历史 Snapshot 引用以支持 Time Travel；必须执行 `expire_snapshots` 才会物理删除旧文件释放容量。",
+        "term": "Snapshot Isolation & Expire Snapshots"
+      },
+      {
+        "plain": "不用业务方记底层是怎么分文件夹的，更防止有人手滑拿几千万个 `user_id` 直接建分区把目录树炸穿。",
+        "tech": "Iceberg 在元数据层维护 `days(ts)`、`bucket(16, user_id)` 等分区变换，查询直接写原始列过滤即可自动裁剪，避免手工拼接虚拟分区列与高基数目录爆炸。",
+        "term": "Hidden Partitioning（隐藏分区与分桶变换）"
+      }
+    ],
+    "path_count": 2,
+    "plain_analogy": {
+      "body": "把对象存储（S3/OSS/HDFS）想成按“开箱次数”收手续费的金库：\n- **50 万个 15KB 小文件灾难**：流式任务每分钟开 64 个窗口往里扔几张一毛钱碎票；半年下来攒了 50 万个信封，查一次半年账单要先拆 50 万次信封封条（元数据 RPC 与 Open 耗时几十分钟），还没开始算钱人就卡死了；\n- **写端 `DISTRIBUTE BY`（先归拢再入库）**：存钱时按省份日期先把同一类的碎票归拢到 1 个柜员手里凑成一叠再封袋；\n- **异步 Compaction + Snapshot 隔离（后台换整钞不耽误前台营业）**：后台点钞机把几千袋碎票重装成标准 256MB 整捆大钞，生成一本新目录（新 Snapshot）原子切换，正在查旧目录的顾客完全无感；最后定期把没人再看的过期碎票袋销毁（`expire_snapshots`）腾出金库空间。",
+      "title": "零钱碎票装订成整捆百元钞与旧账本定期归档销毁"
+    },
+    "scenario_count": 3,
+    "summary": "利用 Iceberg/Paimon 的 MVCC 快照隔离将高频流式入湖产生的十万级 KB 小文件异步合并为 128MB~512MB 列存大文件，同时安全回收历史快照与对象存储碎片。",
+    "title": "湖仓表格式快照事务、分区裁剪与小文件治理",
+    "topic": "湖仓一体架构",
+    "tradeoffs": [
+      {
+        "cost_or_risk": "多引入一次写前 Shuffle 网络开销，且若某个分区数据极度倾斜需配合自适应拆分防单 Writer 瓶颈",
+        "option": "写入前强制按分区 Shuffle 收拢（`write.distribution-mode = hash`）",
+        "when_to_use": "每次 Commit 写入多个分区的流式或微批入湖作业（源头减少 80%+ 文件数）"
+      },
+      {
+        "cost_or_risk": "Sort / Z-Order 需对数据全排序，CPU 与内存消耗是纯 Bin-packing 的 3~5 倍，但能让下游点查多裁剪 80% RowGroup",
+        "option": "Bin-packing 快速合并 vs Sort / Z-Order 重排合并",
+        "when_to_use": "热分区分钟/小时级快速消碎片用 Bin-packing；T+1 封账后的核心查询分区用 Sort / Z-Order 重排"
+      }
+    ],
+    "used_in_scenarios": [
+      {
+        "angle": "流批一体湖仓主键表（Paimon / Iceberg Upsert）承接高频 CDC 删除文件的后台合并",
+        "path_id": "path-flink-streaming",
+        "path_title": "实时数仓与流计算（Flink）：从大屏丢数对不上账到高吞吐幂等生产架构",
+        "scenario_id": "sc-flink-3",
+        "scenario_title": "MySQL CDC 双流 Join 维表变更与故障重启重放，导致下游 OLAP 指标翻倍虚高",
+        "stage": "S3",
+        "stage_label": "10→100 幂等一致性深水",
+        "why_needed": "当 CDC 流同步入湖供离线复用时，高频 `-U/-D` 会产生大量 Delete 文件，需配合 Compaction 保查询性能。"
+      },
+      {
+        "angle": "倾斜打散调高并行分区后，落盘前启用 AQE `coalescePartitions` 防止顺手制造上千个空壳小文件",
+        "path_id": "path-lakehouse-olap",
+        "path_title": "离线湖仓与 OLAP 性能治理：从凌晨跑批卡死 99% 到十万小文件与亚秒级点查治理",
+        "scenario_id": "sc-olap-1",
+        "scenario_title": "核心数仓任务凌晨卡在 99% 两小时后 OOM（199 个分片 1 分钟跑完，唯独 1 个分片卡死）：热点 Key 数据倾斜治理",
+        "stage": "S1",
+        "stage_label": "0→1 根治 99% 倾斜卡死",
+        "why_needed": "避免治好了计算期倾斜，却在落湖时产出几千个 KB 级碎片把下游查询坑死。"
+      },
+      {
+        "angle": "碎片巡检、Hidden Partitioning、Bin-packing Compaction 与 expire_snapshots 快照回收",
+        "path_id": "path-lakehouse-olap",
+        "path_title": "离线湖仓与 OLAP 性能治理：从凌晨跑批卡死 99% 到十万小文件与亚秒级点查治理",
+        "scenario_id": "sc-olap-2",
+        "scenario_title": "流式分钟级入湖半年堆积 50 万个 KB 级小文件，查询扫元数据直接卡死、对象存储请求费暴增",
+        "stage": "S2",
+        "stage_label": "1→10 湖仓十万小文件治理",
+        "why_needed": "本场景核心技术底座，在不中断流式读写的前提下根治 50 万 KB 级碎片与容量膨胀。"
+      }
+    ]
+  },
+  {
+    "deep_mechanism": "### 1. Query Profile 一眼锁定 I/O 浪费的三个核心指标\n在 StarRocks / Doris 执行 `EXPLAIN ANALYZE` 或打开 Query Profile 查看 `OlapScanNode`：\n1. **`Partitions` / `Tablets` 命中比**：如 `TabletsNum = 640/640` 说明未命中分桶裁剪；\n2. **`RowsRead`（物理扫描行数） vs `RowsReturned`（实际过滤后行数）**：若扫了 50 亿行只返回 200 行，说明过滤列没放进前缀排序键且缺少 BloomFilter/倒排索引；\n3. **前 36 字节截断陷阱**：若把 `VARCHAR(256)` 的长 URL 或备注放在 Sort Key 第一列，第一列就占满 36 字节上限，排在第 2、3 位的 `merchant_id`、`status` 彻底丧失前缀索引能力！\n\n### 2. 单 Tablet 1GB ~ 10GB 黄金容量法则\n过度分桶（如每天只有 500MB 数据却设 `BUCKETS 128`）会导致半年膨胀出上百万个几 MB 的空壳 Tablet，BE 后台 Compaction 线程池与 FE 元数据内存直接被打爆；反之单 Tablet 超过 30GB 则会导致单查询并行度不足与副本迁移过慢。",
+    "failure_modes": [
+      {
+        "fix": "严禁在分区列与前缀索引列左侧套函数或隐式转字符串！改为右值区间谓词 `WHERE dt = '2026-12-01'` 或 `event_time >= '2026-12-01 00:00:00' AND event_time < '2026-12-02 00:00:00'`，并在 CI SQL 审核中拦截 `ScanPartitions > 90%` 的慢查询。",
+        "issue": "过滤条件写了 `WHERE DATE_FORMAT(event_time, '%Y-%m-%d') = '2026-12-01'` 或隐式类型转换，导致分区裁剪全部失效扫全表。"
+      },
+      {
+        "fix": "开启 Doris/StarRocks **Auto Bucket（自动分桶）** 或按 `单分区压缩后总大小 / 5GB` 反推桶数（小表设 4~8 桶即可），确保存量每 Tablet 稳定在 1~10GB 黄金区间。",
+        "issue": "建表时照搬模板拍脑袋写死 `DISTRIBUTED BY HASH(id) BUCKETS 256`，小表半年攒出几十万个碎片 Tablet 拖死集群心跳与汇报。"
+      }
+    ],
+    "id": "kn-olap-index-pruning",
+    "key_terms": [
+      {
+        "plain": "先按日期切蛋糕片（方便整片过期清理），再按高频关联/点查字段把每片切成均匀的小方块分给多台机器并行算。",
+        "tech": "一级 Range Partition 通常按天/月管理生命周期与粗粒度裁剪；二级 Hash Bucket 将单分区数据切分为物理执行与副本调度的最小单元 Tablet。",
+        "term": "Partition & Bucket（分区与分桶 Tablet）"
+      },
+      {
+        "plain": "电话簿按“省 → 市 → 姓氏”排序，你查“广东省深圳市张某”能秒翻到位；但如果你不填省份只查“叫张伟的人”，排序索引就使不上劲了。",
+        "tech": "Doris/StarRocks 按 `ORDER BY` 排序键物理有序存储，并截取排序键前 36 字节每 1024 行构建一条内存稀疏前缀索引，遇到 `VARCHAR` 变长截断或非前缀列则无法命中二分查找。",
+        "term": "Prefix Sort Key（前 36 字节前缀稀疏索引）"
+      },
+      {
+        "plain": "每箱档案外头写着“金额 10~50 元”，你要找“大于 1000 元”的异常单，连箱子封条都不用拆直接略过。",
+        "tech": "列存每个 Page/Segment 头部记录各列的最小值、最大值与是否有空值；过滤列先做块级跳过，命中行号后再按需延迟读取（Late Materialization）投影列。",
+        "term": "ZoneMap（Min/Max 块级延迟物化裁剪）"
+      }
+    ],
+    "path_count": 2,
+    "plain_analogy": {
+      "body": "在百亿行宽表里找“2026-12-01 广东地区某商户的订单”：\n- **无索引全表硬扫**：不看楼层不看标签，把馆里 1000 万本书从头到尾一页页翻一遍，300 个人同时来查直接把管理员累瘫（CPU 100%）；\n- **Partition + Bucket（分楼层 + 固定书架号）**：`WHERE dt = '2026-12-01' AND merchant_id = 8801` 直接定位到“12月1日楼层 → 第 13 号书架（单 Tablet）”，其余 99.9% 的楼层和书架看都不用看；\n- **前 36 字节前缀索引 + ZoneMap（每格抽屉贴最小~最大编号条）**：书架里每 1024 行排好序贴一张首尾范围签，一看范围不含 `8801` 直接整格跳过。",
+      "title": "图书馆按年份分楼层、按编号分书架与书脊首字母速查"
+    },
+    "scenario_count": 3,
+    "summary": "基于时间动态分区、黄金 1~10GB 分桶（Tablet）与前 36 字节前缀排序键（Sort Key）配合 ZoneMap 稀疏索引，在磁盘读取前跳过 95%+ 无关列存数据块。",
+    "title": "MPP 列存分区分桶、前缀稀疏索引与 I/O 裁剪",
+    "topic": "OLAP 引擎与查询加速",
+    "tradeoffs": [
+      {
+        "cost_or_risk": "不带首列条件的即席查询无法走前缀二分定位，需辅以 ZoneMap、BloomFilter（高基数等值）或 Bitmap/倒排索引兜底",
+        "option": "高频等值高基数列放前缀第一列 vs 低基数状态列放第一列",
+        "when_to_use": "90% 查询都必带 `tenant_id / merchant_id` 等值条件时，必须将其置于 Sort Key 首位（前 36 字节内）"
+      },
+      {
+        "cost_or_risk": "彻底消除查询期跨节点网络 Shuffle，耗时减半；但要求同组表副本数与分桶数严格一致，扩缩容重平衡成本略高",
+        "option": "Colocate Join（同分布本地关联） vs 普通 Shuffle Join",
+        "when_to_use": "两张大表高频按同一分桶键（如 `merchant_id`）且相同桶数关联时加入同一 `colocate_with` 组"
+      }
+    ],
+    "used_in_scenarios": [
+      {
+        "angle": "合并大文件时同步按高频过滤列执行 Sort / Z-Order 聚簇，放大列存 RowGroup 裁剪率",
+        "path_id": "path-lakehouse-olap",
+        "path_title": "离线湖仓与 OLAP 性能治理：从凌晨跑批卡死 99% 到十万小文件与亚秒级点查治理",
+        "scenario_id": "sc-olap-2",
+        "scenario_title": "流式分钟级入湖半年堆积 50 万个 KB 级小文件，查询扫元数据直接卡死、对象存储请求费暴增",
+        "stage": "S2",
+        "stage_label": "1→10 湖仓十万小文件治理",
+        "why_needed": "去掉过细物理子分区后，依靠文件内有序聚簇与 MinMax 索引依然能跳过 95% 数据块。"
+      },
+      {
+        "angle": "Query Profile 诊断、1~10GB 黄金分桶与前 36 字节前缀稀疏索引/ZoneMap 裁剪",
+        "path_id": "path-lakehouse-olap",
+        "path_title": "离线湖仓与 OLAP 性能治理：从凌晨跑批卡死 99% 到十万小文件与亚秒级点查治理",
+        "scenario_id": "sc-olap-3",
+        "scenario_title": "开放自助看板后 300+ 并发查询瞬间打满 StarRocks / Doris 集群 CPU，慢 SQL 雪崩拖垮核心大屏",
+        "stage": "S3",
+        "stage_label": "10→100 高并发 OLAP 亚秒级治理",
+        "why_needed": "从存储层消除 99% 无效磁盘数据块读取，让带商户/日期条件的点查直接定位单 Tablet 单数据页。"
+      },
+      {
+        "angle": "行为明细表时间分区裁剪、倒排索引过滤与小基数下推优化",
+        "path_id": "path-user-profiling-cdp",
+        "path_title": "用户画像与全域营销圈人（A 路线深度打磨 + B 路线联动）：从 ID 割裂与大宽表卡死到亿级秒级圈人",
+        "scenario_id": "sc-cdp-2",
+        "scenario_title": "2000 列大宽表更新 OOM & 百兆大 Bitmap 跨节点超时：百万分段 Colocate 位图与三模协同秒级圈人",
+        "stage": "S2",
+        "stage_label": "1→10 A路线秒级圈人破局",
+        "why_needed": "支撑近 90 天高基数行为频次/序列与属性标签的高效复合圈人。"
+      }
+    ]
+  },
+  {
+    "deep_mechanism": "### 1. 倾斜的铁证判据（Spark UI / Flink WebUI 30 秒确诊）\n打开卡在 `99%` 的 Stage Task Metrics，对比 **Median（中位数）与 Max（最大值）**：\n- 正常均匀分布：`Max Shuffle Read / Median Shuffle Read < 2.0`，各 Task 耗时接近；\n- 典型热点倾斜：`199/200` 个 Task 在 40s 内完成（读取 50MB），唯独 `1` 个 Task 读取 **45GB**、触发大量 `Disk Spill（溢写磁盘）` 与 `GC Time > 30%`，最终报 `java.lang.OutOfMemoryError` 或 `FetchFailedException`。\n\n### 2. 为什么开了 Spark AQE `skewJoin.enabled=true` 仍会失效？\nAQE Skew Join 仅在 **自适应 Shuffle Map 阶段结束后** 根据分区字节大小拆分大分区，它对以下三类高频场景无能为力：\n1. **外连接非倾斜侧补 NULL**（如 `LEFT JOIN` 右表是热点或复杂多重不等式条件）；\n2. **单表 `GROUP BY` 含高基数 `COUNT(DISTINCT)`** 且未开启两阶段 `partial_merge`；\n3. **流式 Flink `keyBy` 实时持续倾斜**（流处理无批式先写完 Map 文件再统计拆分的全局视角，必须在拓扑层做 Local-Global 或热点加盐）。",
+    "failure_modes": [
+      {
+        "fix": "`COALESCE(uid, '-1')` 只是把 `NULL` 热点换了个马甲叫 `'-1'`，Hash 结果照样落进同一个分区！对无法关联右表的 `NULL` 键应直接拆流旁路，或赋随机负数 `-CAST(RAND()*1000000 AS BIGINT)` 确保均匀打散且绝不误碰正数真实主键。",
+        "issue": "对 `IS NULL` 记录未过滤直接随机加盐，或赋固定常量 `COALESCE(uid, '-1')` 后再去 Join，结果依然单分区卡死。"
+      },
+      {
+        "fix": "**平均值不可直接二次求平均**！第一阶段必须拆解为可加性原子指标 `SUM(amount) AS part_sum, COUNT(amount) AS part_cnt`，第二阶段去盐汇总时用 `SUM(part_sum) / SUM(part_cnt)` 才能保证数学零误差。",
+        "issue": "加盐两阶段聚合时把 `AVG(amount)` 直接在第一阶段算平均、第二阶段再对平均值求平均，导致统计口径失真！"
+      }
+    ],
+    "id": "kn-shuffle-skew-governance",
+    "key_terms": [
+      {
+        "plain": "把全集群里同一个账号或商品的所有记录打包寄到同一台机器碰头，一旦某个 Key 太大，这台机器就成了全场的独木桥。",
+        "tech": "分布式引擎在 `GROUP BY` 或 `SortMergeJoin/HashJoin` 前按 `hash(join_key) % num_partitions` 将相同 Key 跨网络拉取到同一计算节点。",
+        "term": "Hash Shuffle（哈希重分区）"
+      },
+      {
+        "plain": "先把占八成流量但根本关联不上订单的未登录空壳流量摘出来直通，不让它们去挤占真实用户的跨网传输通道。",
+        "tech": "在进入昂贵的 Shuffle Join 前，将 `user_id IS NULL` 或已知压测/爬虫黑名单账号提前过滤拆流，处理完后再 `UNION ALL` 回主结果。",
+        "term": "NULL / 异常默认 Key 旁路"
+      },
+      {
+        "plain": "小表送货上门，大表原地不动，彻底消灭百亿大表跨网络搬家（Shuffle Write = 0）。",
+        "tech": "当关联的一侧表压缩后体积小于广播阈值（如 30MB~100MB）时，由 Driver/Coordinator 将小表全量广播至所有 Executor 内存，大表本地流式查表完成关联。",
+        "term": "Broadcast Hash Join（MapJoin）"
+      },
+      {
+        "plain": "把一座搬不动的大山先炸成 N 块小石头分车拉走初加工，到了终点再拼回原样，汇总数字分毫不差。",
+        "tech": "聚合时为热点 Key 拼接 `0..N-1` 随机后缀做第一阶段局部聚合，再去盐做第二阶段全局汇总；双大表 Join 时仅对识别出的 TopK 热点 Key 左侧随机加盐、右侧膨胀 N 倍对齐。",
+        "term": "Two-Stage Salting（两阶段加盐打散）"
+      }
+    ],
+    "path_count": 2,
+    "plain_analogy": {
+      "body": "分布式引擎默认的 `Hash(key) % 200` 就像规定“按会员尾号去对应窗口结账”：\n- **数据倾斜现场**：商场搞活动，80% 的路人没登录会员，系统全填成同一个默认号 `guest_0`；结果 `Hash('guest_0') % 200 = 17`，八成顾客全涌向 17 号收银员，其余 199 个收银员 1 分钟干完下班干等，17 号算到累趴内存溢出（OOM）；\n- **NULL/异常值旁路**：进门先喊一嗓子“没办卡的路人不用排会员队，直接走免检直通通道”；\n- **Broadcast Join（广播小表）**：如果商品价目表只有几千行，直接复印 200 份发给每个收银员人手一本，顾客根本不用换队（零 Shuffle）；\n- **Two-Stage Salting（两阶段随机加盐）**：遇到真正的大客户大促爆品，先给爆品随机贴上 `_0 ~ _15` 号临时分流牌分散到 16 个收银台初算小计，最后再把 16 个小计加总一次。",
+      "title": "超市 200 个收银台里 199 个空着、唯独 1 号台排了十万人"
+    },
+    "scenario_count": 3,
+    "summary": "识别分布式 Hash Shuffle 中单 Key 数据量坍缩集中引发的 99% 长尾与 OOM，按空值旁路、Broadcast 消除 Shuffle、两阶段随机加盐三级梯度根治倾斜。",
+    "title": "分布式 Shuffle 机制与热点数据倾斜治理",
+    "topic": "离线数仓建模与调优",
+    "tradeoffs": [
+      {
+        "cost_or_risk": "阈值盲目设到 500MB+ 会直接把 Driver 收集广播变量时撑爆 OOM，并引发百台 Executor 网络广播风暴",
+        "option": "调大 Broadcast Join 阈值（如从 10MB 提到 64MB）",
+        "when_to_use": "维表体积适中（< 100MB）、Executor 内存充裕（>= 8GB）且 Driver 内存 >= 4GB"
+      },
+      {
+        "cost_or_risk": "全表加盐 N=32 会让右表整体体积暴涨 32 倍拖垮集群；仅隔离 Top 20 热点 Key 膨胀 N 倍，其余 99.9% 普通 Key 保持 1:1 零膨胀",
+        "option": "仅对 TopK 热点 Key 局部加盐 vs 全表无差别加盐",
+        "when_to_use": "双大表（均 > 10GB）关联且倾斜集中在少数几十个大商户/爬虫 Key（局部加盐为生产首选）"
+      }
+    ],
+    "used_in_scenarios": [
+      {
+        "angle": "Flink 流式 Local-Global / Split Distinct 两阶段预聚合打散头部大商户单点热点",
+        "path_id": "path-flink-streaming",
+        "path_title": "实时数仓与流计算（Flink）：从大屏丢数对不上账到高吞吐幂等生产架构",
+        "scenario_id": "sc-flink-2",
+        "scenario_title": "流量洪峰下 Checkpoint 频繁超时失败，反压（Backpressure）一路顶死上游 Kafka 消费",
+        "stage": "S2",
+        "stage_label": "1→10 高吞吐破反压",
+        "why_needed": "破除单纯扩容并发度救不了单 Key 热点 Subtask 反压的分布式倾斜困局。"
+      },
+      {
+        "angle": "倾斜探针诊断、NULL 拆流旁路、Broadcast Join 边界与局部两阶段加盐打散",
+        "path_id": "path-lakehouse-olap",
+        "path_title": "离线湖仓与 OLAP 性能治理：从凌晨跑批卡死 99% 到十万小文件与亚秒级点查治理",
+        "scenario_id": "sc-olap-1",
+        "scenario_title": "核心数仓任务凌晨卡在 99% 两小时后 OOM（199 个分片 1 分钟跑完，唯独 1 个分片卡死）：热点 Key 数据倾斜治理",
+        "stage": "S1",
+        "stage_label": "0→1 根治 99% 倾斜卡死",
+        "why_needed": "从分布式 Shuffle 分发本质上瓦解单 Task 吞下八成数据引发的 99% 长尾与 OOM。"
+      },
+      {
+        "angle": "入湖 Sink 写前开启 `write.distribution-mode = hash`（`DISTRIBUTE BY`）收拢并发 Writer",
+        "path_id": "path-lakehouse-olap",
+        "path_title": "离线湖仓与 OLAP 性能治理：从凌晨跑批卡死 99% 到十万小文件与亚秒级点查治理",
+        "scenario_id": "sc-olap-2",
+        "scenario_title": "流式分钟级入湖半年堆积 50 万个 KB 级小文件，查询扫元数据直接卡死、对象存储请求费暴增",
+        "stage": "S2",
+        "stage_label": "1→10 湖仓十万小文件治理",
+        "why_needed": "避免 64 个并行度各自为每个活跃分区同时打开一个半空文件句柄。"
+      }
+    ]
+  },
+  {
+    "deep_mechanism": "### 1. 反压定位黄金二分法（看 `inPoolUsage` 与 `outPoolUsage`）\n沿着 Source → Sink 顺序观察每个 Subtask：\n- 若某算子 **`inPoolUsage` 高、`outPoolUsage` 低**：该算子自身就是性能瓶颈（常见于 RocksDB 随机读写打满、热点 Key 倾斜或同步外部 RPC）；\n- 若某算子 **`inPoolUsage` 高、`outPoolUsage` 也高**：瓶颈不在它，继续顺着下游找第一个 `outPoolUsage` 骤降的节点（常见于下游 OLAP/JDBC Sink 写入慢）。\n\n### 2. RocksDB 状态写放大与内存护栏\n默认逐条流式聚合每处理 1 条消息就要在 RocksDB 执行 `get() -> 反序列化 -> 累加 -> 序列化 -> put()`。开启 `table.exec.mini-batch.enabled=true` 后，同一个 Key 在 5 秒微批内的 500 次更新在堆内存 HashMap 中折叠为 **1 次 RocksDB 读写**，IOPS 直降 90%+。",
+    "failure_modes": [
+      {
+        "fix": "确认开启 `state.backend.rocksdb.memory.managed = true`，并适当调大 `taskmanager.memory.jvm-overhead.fraction`（如从 0.1 调至 0.15~0.2），预留 glibc 内存碎片与线程栈空间。",
+        "issue": "Flink TaskManager 容器运行数小时后无 JVM OOM 日志，直接被 K8s 杀掉报 `OOMKilled (Exit Code 137)`。"
+      },
+      {
+        "fix": "RocksDB 惰性删除依赖后台 Compaction 才会物理擦除过期键值。需显式启用 `cleanupInRocksdbCompactFilter(1000)`（或 SQL `table.exec.state.ttl`）加速过期条目回收。",
+        "issue": "开启 `StateTtlConfig` 后磁盘空间仍迟迟不释放，SST 旧文件残留。"
+      }
+    ],
+    "id": "kn-state-ttl-checkpoint",
+    "key_terms": [
+      {
+        "plain": "给状态数据贴保质期标签，过期自动在 RocksDB 后台合并时顺手清掉，防止状态像滚雪球一样把磁盘撑爆。",
+        "tech": "为 KeyedState 配置过期淘汰时间与增量/后台 Compaction 清理策略（cleanupInRocksdbCompactFilter），防止历史冷 Key 永久驻留磁盘与内存。",
+        "term": "StateTtlConfig（状态生存期）"
+      },
+      {
+        "plain": "别每来一笔 1 元订单就开一次保险柜记账，先在手头小本子攒够 5 秒或 1000 笔汇总成一条再去写保险柜。",
+        "tech": "MiniBatch 在内存中按微批时间/条数攒批后再合并读写一次 RocksDB；Local-Global 在 Shuffle 前先做本地预聚合，将热点 Key 跨网络与写状态次数压缩数个量级。",
+        "term": "MiniBatch & Local-Global 聚合"
+      },
+      {
+        "plain": "增量快照只备份今天新写的账本页；非对齐快照在堵车时不等慢车道排空，直接连路上排队的车一起拍进快照。",
+        "tech": "增量快照仅上传自上次快照以来新生成的 RocksDB SST 文件；非对齐快照允许 Barrier 越过阻塞缓冲区并将飞行中 Buffer 一并持久化。",
+        "term": "Incremental / Unaligned Checkpoint"
+      },
+      {
+        "plain": "给 C++ 写的 RocksDB 划死内存围栏，防止它绕过 JVM 堆限制偷偷吃光容器内存触发 K8s OOMKilled（Exit 137）。",
+        "tech": "Flink 托管堆外内存（BlockCache + WriteBufferManager），统一限制单个 Slot 内所有 RocksDB ColumnFamily 的原生 C++ 内存上限。",
+        "term": "RocksDB Managed Memory"
+      }
+    ],
+    "path_count": 2,
+    "plain_analogy": {
+      "body": "把 Flink 算子链想成前后串联的高速公路收费站：\n- **Backpressure（反压）**：出口匝道（下游 Sink 或重状态算子）堵死了，前面车道的缓冲区（Network Buffer）一格格塞满，最后连入口发卡机（Kafka Source）都得停下来等；\n- **State TTL（过期档案销毁）**：如果把三年来所有过路车牌全堆在收费亭桌面上（无 TTL），找一次车牌越来越慢直到亭子挤爆；加上 24 小时自动碎纸机（TTL），桌面永远只留当天活跃车辆；\n- **Checkpoint Barrier（盘点分界旗）**：每隔 1 分钟从入口发一面红旗，普通对齐模式下快车道看到红旗必须停下来干等慢车道的红旗到齐才能拍照存档，车道一堵快照就超时。",
+      "title": "高速收费站的车道积压传导与存档拍快照"
+    },
+    "scenario_count": 3,
+    "summary": "围绕 RocksDB 状态后端生命周期（TTL）、MiniBatch 微批攒写与增量/非对齐 Checkpoint 协同调优，阻断状态无界膨胀与 Barrier 阻塞引发的全链路反压。",
+    "title": "流式状态管理、Checkpoint 快照与反压定位",
+    "topic": "Flink 实时计算与流批一体",
+    "tradeoffs": [
+      {
+        "cost_or_risk": "端到端输出延迟增加 1~5 秒；换取状态访问频次降低 1~2 个数量级，吞吐翻倍",
+        "option": "开启 MiniBatch（如 `allow-latency = 5s, size = 5000`）",
+        "when_to_use": "高吞吐聚合、去重或 TopN 作业遭遇 RocksDB CPU/磁盘 IOPS 瓶颈时"
+      },
+      {
+        "cost_or_risk": "会将通道内积压的 In-flight Buffers 一并写入远程存储，导致单次快照体积膨胀与恢复时的网络 I/O 增加",
+        "option": "开启 Unaligned Checkpoint（非对齐快照）",
+        "when_to_use": "流量洪峰存在持续性轻中度反压，导致常规 Aligned Checkpoint Barrier 对齐频繁超时失败"
+      },
+      {
+        "cost_or_risk": "超过 TTL 后迟到的跨天重放数据无法命中旧状态；跨长周期去重应改用外部湖仓或 RoaringBitmap 快照归档",
+        "option": "调严格 State TTL vs 长期全量状态",
+        "when_to_use": "按日清零的 DAU/GMV 统计（TTL 设 26~36 小时即可）而非跨年累计历史指标"
+      }
+    ],
+    "used_in_scenarios": [
+      {
+        "angle": "WebUI 缓冲池反压二分定位、State TTL 冷态回收、MiniBatch 降 IOPS 与非对齐快照",
+        "path_id": "path-flink-streaming",
+        "path_title": "实时数仓与流计算（Flink）：从大屏丢数对不上账到高吞吐幂等生产架构",
+        "scenario_id": "sc-flink-2",
+        "scenario_title": "流量洪峰下 Checkpoint 频繁超时失败，反压（Backpressure）一路顶死上游 Kafka 消费",
+        "stage": "S2",
+        "stage_label": "1→10 高吞吐破反压",
+        "why_needed": "直接解决 RocksDB 状态无界膨胀、随机读写瓶颈与 Barrier 排队超时三大核心症结。"
+      },
+      {
+        "angle": "双流 Join 状态生命周期管理与 Checkpoint 故障回滚点恢复机制",
+        "path_id": "path-flink-streaming",
+        "path_title": "实时数仓与流计算（Flink）：从大屏丢数对不上账到高吞吐幂等生产架构",
+        "scenario_id": "sc-flink-3",
+        "scenario_title": "MySQL CDC 双流 Join 维表变更与故障重启重放，导致下游 OLAP 指标翻倍虚高",
+        "stage": "S3",
+        "stage_label": "10→100 幂等一致性深水",
+        "why_needed": "防止 CDC 双流关联状态无限膨胀，并理解故障恢复回退 Kafka/Binlog 位点重放的底层行为。"
+      },
+      {
+        "angle": "Flink Checkpoint 触发周期与每次 Commit 产出湖仓新数据文件数的强耦合调优",
+        "path_id": "path-lakehouse-olap",
+        "path_title": "离线湖仓与 OLAP 性能治理：从凌晨跑批卡死 99% 到十万小文件与亚秒级点查治理",
+        "scenario_id": "sc-olap-2",
+        "scenario_title": "流式分钟级入湖半年堆积 50 万个 KB 级小文件，查询扫元数据直接卡死、对象存储请求费暴增",
+        "stage": "S2",
+        "stage_label": "1→10 湖仓十万小文件治理",
+        "why_needed": "理解 10s 一次过密 Checkpoint 如何直接把每日入湖小文件数量放大 6 倍。"
+      }
+    ]
+  },
+  {
+    "deep_mechanism": "### 1. 场景 A（CDP/DMP 找人）三模协同机制\n- **枚举属性标签** → `dws_user_tag_bitmap`（按 `seg_id` 百万分段 Colocate，多条件 `BITMAP_AND / OR / ANDNOT` 亚秒出数）；\n- **连续数值区间 & 透视** → `dws_user_profile_wide`（Unique Key MoW + `partial_columns` 局部列更新，ZoneMap/BSI 过滤金额与频次区间）；\n- **90 天高基数行为序列** → `dwd_user_event_detail`（时间分区 + 倒排索引，先用属性位图缩圈下推再聚合行为频次）。\n\n### 2. 场景 B（实时触达看人）离在线分层闭环\n- **热层（Redis）**：存近 N 分钟实时点击序列、当日滑动窗口计数与活跃用户热特征（TTL 自动淘汰）；\n- **全量层（HBase / SSD KV）**：存全量亿级用户静态/长周期画像，RowKey 加盐哈希防单 Region 写热点；\n- **A→B 双向联动**：A 路线圈出的人群包异步写入 KV 供毫秒级判断 `in_segment(uid, seg_id)`；在线推理拉取特征的瞬间将快照异步落盘湖仓做训练样本，根治离在线特征漂移。",
+    "failure_modes": [
+      {
+        "fix": "强制使用 Unique Key (MoW) 表并开启 `enable_unique_key_partial_update=true`（Stream Load 显式指定 `partial_columns:true` 与目标列清单），同步拆离高频变动标签表。",
+        "issue": "5 亿用户 2000 列画像宽表凌晨只更新 10 个营销标签，未开 Partial Update 触发整行覆写导致 BE OOM。"
+      },
+      {
+        "fix": "离线先做 `Today Diff Yesterday` 过滤掉 70% 沉睡用户，经 Kafka 令牌桶限流分批回写，并把 JSON 字段名替换为紧凑整型 `feat_id` 编码压缩。",
+        "issue": "全量 1 亿用户画像凌晨直接全量覆写进 Redis，网卡打满引起线上推荐接口 TP99 从 8ms 飙到 120ms。"
+      }
+    ],
+    "id": "kn-profile-serving-tiers",
+    "key_terms": [
+      {
+        "plain": "生产时拆成细条方便大家并行加标签，服务宽表只改有变动的那几列，不把整张大表推倒重来。",
+        "tech": "EAV 纵表以 (one_id, tag_code, tag_value) 存行，新增标签免改 DDL；服务层 Unique Key 宽表开启 Partial Update（部分列更新）仅刷变动列，避免 2000 列整行覆写 OOM。",
+        "term": "EAV 纵表 vs 部分列更新宽表"
+      },
+      {
+        "plain": "把 1 亿人的大花名册按每 100 万人拆成 100 本分册，每个节点只管自己那几本本地数完报总数，绝不扛着 100MB 大名册满机房跑。",
+        "tech": "将连续整型用户 ID 按固定区间（如 100 万）切分出分片键 seg_id 并配置 Colocate 同分布组，使多标签交并差完全在单机 BE 本地完成，节点间仅传标量计数。",
+        "term": "百万分段 Colocate Bitmap"
+      },
+      {
+        "plain": "没消费的沉睡客户凌晨别反复往缓存里重刷；把“字段名”换成短编号，内存和网卡带宽立马省一半。",
+        "tech": "离线将当日画像与昨日快照比对哈希，跳过 60%~80% 未变动沉睡用户；在线 KV 用整型 feat_id 替代冗长 JSON 字段名并配合 LZ4/Zstd 压缩。",
+        "term": "离线 Diff 增量同步 + 元数据压缩"
+      }
+    ],
+    "path_count": 1,
+    "plain_analogy": {
+      "body": "用户画像有两类完全相反的用法：\n- **加工层（纵表 EAV）**像中央厨房的标准切配盒，每个团队独立往盒子里添新菜（加新标签），不用改整个厨房的流水线；\n- **场景 A（找人：运营圈人洞察）**像在宴会厅按菜单秒级筛客群，靠 OLAP 里的分段位图、列存宽表和倒排索引三模配合；\n- **场景 B（看人：实时发券/推荐）**像高峰期 10 毫秒出餐的外卖档口，必须靠 Redis 装热菜、HBase 装全量菜谱，而且凌晨补货只补“卖变了的那 30%”，绝不把没动的沉睡库存全盘重搬一遍拖垮档口。",
+      "title": "中央厨房备料 + 宴会厅拼盘（A路线）vs 外卖极速出餐口（B路线）"
+    },
+    "scenario_count": 2,
+    "summary": "加工层纵表（EAV）解耦多团队迭代，服务层按场景拆分：场景 A 用 OLAP（分段位图 + 部分列更新宽表 + 倒排明细）秒级圈人，场景 B 用 Flink + Redis/HBase 分层与 Diff 增量支撑百万级 QPS 毫秒点查。",
+    "title": "画像标签三模存储协同与 A/B 离在线分层 Serving",
+    "topic": "大数据平台架构与成本",
+    "tradeoffs": [
+      {
+        "cost_or_risk": "一旦流量冲上数万 QPS 或出现高频单条实时写更新，OLAP 会因 Compaction 写放大出现查询毛刺",
+        "option": "仅部署 A 路线统一 OLAP（Doris/StarRocks）兼顾少量在线点查",
+        "when_to_use": "团队精简、在线点查 QPS < 3,000 且能接受 20~50ms 延迟的成长期平台"
+      },
+      {
+        "cost_or_risk": "多维护一套在线 KV 与增量同步链路，必须配套统一元数据中心与 DQC 覆盖率阻断门禁防口径漂移",
+        "option": "A 路线 OLAP + B 路线 Flink/Redis/HBase 物理隔离双底座",
+        "when_to_use": "亿级用户大盘，同时承接千级标签圈人与 10 万+ QPS 毫秒级推荐/风控/发券"
+      }
+    ],
+    "used_in_scenarios": [
+      {
+        "angle": "纵表生产解耦、宽表 Partial Update 局部列更新与三模协同分工",
+        "path_id": "path-user-profiling-cdp",
+        "path_title": "用户画像与全域营销圈人（A 路线深度打磨 + B 路线联动）：从 ID 割裂与大宽表卡死到亿级秒级圈人",
+        "scenario_id": "sc-cdp-2",
+        "scenario_title": "2000 列大宽表更新 OOM & 百兆大 Bitmap 跨节点超时：百万分段 Colocate 位图与三模协同秒级圈人",
+        "stage": "S2",
+        "stage_label": "1→10 A路线秒级圈人破局",
+        "why_needed": "既解决 2000 列大宽表更新 OOM，又避免把连续数值和高基数行为硬塞进位图。"
+      },
+      {
+        "angle": "A→B 离线 Diff 跳过沉睡用户、元数据紧凑编码压缩与冷热分层同步",
+        "path_id": "path-user-profiling-cdp",
+        "path_title": "用户画像与全域营销圈人（A 路线深度打磨 + B 路线联动）：从 ID 割裂与大宽表卡死到亿级秒级圈人",
+        "scenario_id": "sc-cdp-3",
+        "scenario_title": "上游漏报差点错发百万活动券 & 凌晨全量刷缓存打抖线上：WAP 波动熔断与 A→B 增量压缩同步",
+        "stage": "S3",
+        "stage_label": "10→100 质量熔断与 B 路线联动",
+        "why_needed": "把离线向在线 KV 回流的网络与写入冲击压降 70%+，保障 B 路线 TP99 < 10ms 零毛刺。"
+      }
+    ]
+  },
+  {
+    "deep_mechanism": "### 1. 强弱边分级与剪枝流水线\n1. **强边优先**：登录绑定（UID ↔ 手机号）、微信 UnionID 授权等确定性关系置信度为 100%，作为核心骨架；同 Wi-Fi / 同 IP 等弱边极易引入串号噪音，必须严控权重或仅做风控辅助。\n2. **前置度数截断 + 时间衰减**：跑图前按 `(node_type, degree)` 过滤（例如单设备绑定手机号 > 5 或单手机号关联设备 > 10 立即隔离），同时只保留最近 180 天活跃共现边，防止二手手机与手机号二次放号造成历史画像串味。\n\n### 2. OneID 稳定性与全局连续字典\n- **OneID 不可漂移**：每日增量归并时优先继承连通子图内已存在的历史最小 `OneID`，否则下游按 `OneID` 存储的历史标签与人群包会全部错位。\n- **连续字典赋号**：在 Spark 中用当日新增 `OneID` 对历史字典表做 `LEFT ANTI JOIN`，通过 `ROW_NUMBER() + max_id` 批量连续递增发号，严禁用单点 MySQL 逐条查插。",
+    "failure_modes": [
+      {
+        "fix": "强禁弱信号直连核心画像主干；跑图前强制按节点度数截断并在产出后增加 DQC 强阻断——单连通分量最大点数超过 50 立即阻断发布。",
+        "issue": "未做度数剪枝直接拿 Wi-Fi BSSID 建边，一次跑批把 12 万名曾在星巴克联网的顾客合并成了 1 个超级 OneID。"
+      },
+      {
+        "fix": "维护历史 `id -> one_id` 映射底表，合并连通子图时强制继承组内已存在的历史最小 `OneID`，仅对全新独立子图生成新号。",
+        "issue": "每天全量重跑连通分量时重新按哈希生成 OneID，导致昨天的营销人群包和历史 90 天标签完全对不上号。"
+      }
+    ],
+    "id": "kn-id-mapping-graph",
+    "key_terms": [
+      {
+        "plain": "顺着共同登录记录把散落各端的账号串成一串糖葫芦，每一整串代表一个真实自然人。",
+        "tech": "无向图中极大连通子图求解算法（常用 Spark GraphX / GraphFrames），将直接或间接相连的各类用户标识符聚类归并为同一个全局 OneID。",
+        "term": "Connected Components（连通分量）"
+      },
+      {
+        "plain": "连线前先筛掉人来人往的“公共路由器/黄牛号”，防止把几万陌生人错并成巨型连体婴。",
+        "tech": "在执行图计算前统计每个顶点关联的对端边数，对超过业务合理阈值的异常热点节点（如公共 Wi-Fi、代购号、测试机）执行剔除或拆边。",
+        "term": "Degree Pruning（节点度数截断）"
+      },
+      {
+        "plain": "把长短不一的身份证号按顺序发一套紧凑排队号，位图才塞得又紧又小。",
+        "tech": "将变长字符串 OneID 或离散 64 位业务 UID 映射为从 1 起步的稠密连续无符号整数（UInt32/UInt64），用于最大化 RoaringBitmap 桶内压缩率。",
+        "term": "Global Dictionary（全局连续整型字典）"
+      }
+    ],
+    "path_count": 1,
+    "plain_analogy": {
+      "body": "同一个顾客早上用微信扫小程序、中午用 App 下单、晚上用手机网页领券，系统眼里是三个陌生人。ID-Mapping 就像把有共同手机号或实名凭证的小票用线串成一串（连通分量），编上唯一档案号 `OneID`。\n但商场门口的公用 Wi-Fi 或黄牛手机就像一台几千人推过的公用购物车——如果拿它当连线凭证，会把几千个陌生人错拼成“同一个人”。所以在连线前必须先剪掉连接数超标的“超级节点”，并且给长期不用的旧手机号做时间衰减断边。",
+      "title": "给连锁超市会员建一户一档，先把公用购物车剔出去"
+    },
+    "scenario_count": 1,
+    "summary": "用图论连通分量把跨端割裂的设备号、OpenID 与手机号归并为稳定 OneID，前置度数截断与时间衰减防超级节点连体婴，再用连续全局字典为 RoaringBitmap 铺路。",
+    "title": "ID-Mapping 连通分量、超级节点剪枝与全局连续字典",
+    "topic": "数据治理与资产安全",
+    "tradeoffs": [
+      {
+        "cost_or_risk": "未登录匿名浏览设备无法提前打通到已登录自然人，匿名冷启覆盖率略低",
+        "option": "仅用强登录关系（手机号/UnionID/账号）做确定性 ID-Mapping",
+        "when_to_use": "电商、金融、本地生活等强账号交易业务，宁可漏合不可错合（防错发券/隐私串号）"
+      },
+      {
+        "cost_or_risk": "误合风险显著升高，必须配套严格的超级节点剪枝与周期性人工抽检",
+        "option": "强关系 + 概率弱关系（设备指纹/IP/行为相似度）混合打通",
+        "when_to_use": "广告 DMP 投放或强拉新场景，追求最大化跨设备归因覆盖率"
+      }
+    ],
+    "used_in_scenarios": [
+      {
+        "angle": "强弱边分级、度数截断防超级节点、时间衰减与连续全局整型字典",
+        "path_id": "path-user-profiling-cdp",
+        "path_title": "用户画像与全域营销圈人（A 路线深度打磨 + B 路线联动）：从 ID 割裂与大宽表卡死到亿级秒级圈人",
+        "scenario_id": "sc-cdp-1",
+        "scenario_title": "一个咖啡馆 Wi-Fi 把十万顾客合并成“同一个人”：ID-Mapping 度数剪枝连通分量与全局连续字典",
+        "stage": "S1",
+        "stage_label": "0→1 跨端认人与连续发号",
+        "why_needed": "ID-Mapping 是用户画像地基，一旦串号或离散发号，上层所有圈人精度与位图性能都会崩塌。"
+      }
+    ]
+  }
+]

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>国内大厂为什么纷纷从传统 Lambda 架构（Hive 离线 + Kafka/Flink 实时）转向 Apache Paimon / Iceberg 湖仓一体架构？ | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="传统流批两套架构维护贵还总对不上账；Paimon/Iceberg 湖仓一体把流写和批查收口到同一份表，兼顾分钟级新鲜度与低成本。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-bd-lakehouse-basics-l1.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="国内大厂为什么纷纷从传统 Lambda 架构（Hive 离线 + Kafka/Flink 实时）转向 Apache Paimon / Iceberg 湖仓一体架构？" />
+  <meta property="og:description" content="传统流批两套架构维护贵还总对不上账；Paimon/Iceberg 湖仓一体把流写和批查收口到同一份表，兼顾分钟级新鲜度与低成本。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-bd-lakehouse-basics-l1.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"国内大厂为什么纷纷从传统 Lambda 架构（Hive 离线 + Kafka/Flink 实时）转向 Apache Paimon / Iceberg 湖仓一体架构？","description":"传统流批两套架构维护贵还总对不上账；Paimon/Iceberg 湖仓一体把流写和批查收口到同一份表，兼顾分钟级新鲜度与低成本。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-bd-lakehouse-basics-l1.html","inLanguage":"zh-CN","about":"湖仓一体架构"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-bd-lakehouse-basics-l1">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">湖仓一体架构</span><span class="badge">L1</span><span class="badge">Apache 开源与中文社区</span></div>
+        <h1>国内大厂为什么纷纷从传统 Lambda 架构（Hive 离线 + Kafka/Flink 实时）转向 Apache Paimon / Iceberg 湖仓一体架构？</h1>
+        <div class="summary"><strong>一句话看懂：</strong>传统流批两套架构维护贵还总对不上账；Paimon/Iceberg 湖仓一体把流写和批查收口到同一份表，兼顾分钟级新鲜度与低成本。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">某电商数据团队同时维护 Hive T+1 离线数仓和 Kafka+Flink 实时数仓，大促期间业务方发现实时 GMV 与次日离线 GMV 差了 3%，团队花了 3 天才查出两套 SQL 对退款单过滤口径不一致，且 Kafka 仅保留 7 天无法支撑 30 天回溯重算。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><p class="md-p">从 Lambda 演进到湖仓一体（国内以 Apache Paimon、Iceberg、Hudi 为代表）本质是解决「双链路冗余、口径割裂与存储不统一」三大顽疾：1）传统 Lambda 的痛点：离线走 HDFS/Hive、实时走 Kafka/HBase，同样的业务逻辑写两遍 SQL/代码，口径难以 100% 一致；Kafka 成本高且不适合列存分析，Hive 又不支持高频 Upsert/Delete 与秒级/分钟级增量消费；2）湖仓一体的核心突破：在低成本对象存储（OSS/S3/HDFS）上引入表格式元数据层，原生支持 ACID 事务、Schema Evolution、Time Travel 快照回溯以及增量 Changelog 流式读取；3）国内高频落地的 Paimon 优势：内置 LSM-Tree 主键表，天然适配 Flink 高频 CDC Upsert 入湖，同一张表既能给 Flink 做近实时流式消费（替代部分中间层 Kafka），又能给 Spark/Doris/StarRocks 做高压缩列存批查询，实现「一份数据、一套口径、流批复用」，综合存储与运维成本通常下降 30%~50%。</p></div></div>
+        <h2>核心得分点</h2><ul><li>直击传统 Lambda 架构双套开发、口径割裂、Kafka 无法列存回溯的核心痛点</li><li>阐述湖仓表格式提供的 ACID 事务、Upsert/Delete、Snapshot 快照与增量读取能力</li><li>对比国内主流 Paimon（强流式 LSM 更新）与 Iceberg（强分析生态与快照元数据）的定位差异</li><li>明确湖仓一体并非一刀切取代秒级告警 Kafka，而是将分钟级实时与离线链路统一</li></ul>
+        <h2>面试高频追问</h2><ol><li>在 Paimon 湖仓中，为什么仍然常在最上游 ODS 接入层保留 Kafka，而把 DWD/DWS 中间层替换成 Paimon？</li><li>Paimon 的 changelog-producer 几种模式（none / input / lookup / full-compaction）在吞吐与延迟上如何权衡？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://paimon.apache.org/docs/master/concepts/basic-concepts/" target="_blank" rel="noopener noreferrer">Apache Paimon 官方文档：Basic Concepts（流批一体湖仓架构） ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：传统 Lambda 架构需要维护离线和实时两套代码与存储，存在开发成本翻倍、口径极难对齐与 Kafka 无法支持海量历史明细即席查询的痛点，湖仓表格式通过统一存储+事务+增量变更打通流批一体。</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-bd-lakehouse-basics-l1">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

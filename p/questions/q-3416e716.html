@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>离线数仓入门调优：SQL 作业卡在 99% 进度条时，5 类常见数据倾斜（Join / Group By / Count Distinct / TopN / 动态分区）分别怎么治？ | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="作业卡在 99% 往往是少数热点 Key 把某几个节点累死；按 5 类算子对症下药，用广播小表、两阶段加盐或关掉多余重排即可快速破局。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-3416e716.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="离线数仓入门调优：SQL 作业卡在 99% 进度条时，5 类常见数据倾斜（Join / Group By / Count Distinct / TopN / 动态分区）分别怎么治？" />
+  <meta property="og:description" content="作业卡在 99% 往往是少数热点 Key 把某几个节点累死；按 5 类算子对症下药，用广播小表、两阶段加盐或关掉多余重排即可快速破局。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-3416e716.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"离线数仓入门调优：SQL 作业卡在 99% 进度条时，5 类常见数据倾斜（Join / Group By / Count Distinct / TopN / 动态分区）分别怎么治？","description":"作业卡在 99% 往往是少数热点 Key 把某几个节点累死；按 5 类算子对症下药，用广播小表、两阶段加盐或关掉多余重排即可快速破局。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-3416e716.html","inLanguage":"zh-CN","about":"离线数仓建模与调优"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-3416e716">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">离线数仓建模与调优</span><span class="badge">L1</span><span class="badge">阿里云 / MaxCompute &amp; Flink</span></div>
+        <h1>离线数仓入门调优：SQL 作业卡在 99% 进度条时，5 类常见数据倾斜（Join / Group By / Count Distinct / TopN / 动态分区）分别怎么治？</h1>
+        <div class="summary"><strong>一句话看懂：</strong>作业卡在 99% 往往是少数热点 Key 把某几个节点累死；按 5 类算子对症下药，用广播小表、两阶段加盐或关掉多余重排即可快速破局。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">离线数仓夜间批量 SQL 任务在进度达到 99% 时停滞数十分钟，排查发现单个 Reduce 实例耗时远超平均水平，需要系统掌握五类常见算子数据倾斜的定位与标准治理手段。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><h4 class="md-h md-h3">1. 先用指标确认是不是“真倾斜”</h4><p class="md-p">在 MaxCompute LogView（或 Spark UI）中，只看单实例超过 2 倍均值还不够，需同时核对 <strong>Task 执行时间（<code class="inline-code">max</code> vs <code class="inline-code">avg</code>）</strong> 与 <strong>输入记录数（<code class="inline-code">Input Records</code> 的 <code class="inline-code">max</code> vs <code class="inline-code">avg</code>）</strong>：</p><ul class="md-list md-ul"><li>若 <code class="inline-code">avg = 13s</code>、<code class="inline-code">max = 26m40s</code> 且对应实例输入行数远超均值，即可确诊为 <strong>Reducer 阶段数据倾斜</strong>。</li></ul><h4 class="md-h md-h3">2. 五大高频倾斜算子速查与解法</h4><div class="md-table-wrap"><table class="md-table"><thead><tr><th style="text-align:left">倾斜类型</th><th style="text-align:left">典型诱因</th><th style="text-align:left">生产标准解法</th></tr></thead><tbody><tr><td style="text-align:left"><strong>1. JOIN 倾斜</strong></td><td style="text-align:left">大表关联小表/中表；热点 Key（如大客户 ID、空值 NULL）集中到单个 Reduce</td><td style="text-align:left">小表用 <code class="inline-code">/*+ mapjoin(t2) */</code>（内存上限默认 512MB，可调至 8192MB）；中表用 <code class="inline-code">/*+ distmapjoin(t1) */</code>；已知热点 Key 用 <code class="inline-code">/*+ skewjoin(a(col)((v1),(v2))) */</code> 或热点拆分 <code class="inline-code">UNION ALL</code></td></tr><tr><td style="text-align:left"><strong>2. GROUP BY 倾斜</strong></td><td style="text-align:left">某几个分组维度占 80% 流量（二八法则）</td><td style="text-align:left">首选开启防倾斜参数 <code class="inline-code">SET odps.sql.groupby.skewindata=true;</code>；或在热点 Key 后拼随机桶号（<code class="inline-code">Hash(Random()) % 50</code>）做两阶段局部聚合再全局汇总</td></tr><tr><td style="text-align:left"><strong>3. COUNT(DISTINCT) 倾斜</strong></td><td style="text-align:left">去重列不能在 Map 端提前 Combine，全量数据涌向少数 Reduce</td><td style="text-align:left">改写为两阶段 <code class="inline-code">GROUP BY</code>：<code class="inline-code">SELECT ds, COUNT(*) FROM (SELECT ds, shop_id FROM t GROUP BY ds, shop_id) GROUP BY ds;</code>；极端热点再对分组键加随机前缀</td></tr><tr><td style="text-align:left"><strong>4. ROW_NUMBER (TopN) 倾斜</strong></td><td style="text-align:left">按 <code class="inline-code">main_id</code> 分组取 Top 10 时单个分组行数百万级</td><td style="text-align:left">两阶段 TopN：先按 <code class="inline-code">(main_id, ceil(rand()*10))</code> 局部取各桶 Top 10，再按 <code class="inline-code">main_id</code> 合并取最终 Top 10；或使用维护最小堆的 UDAF 在 Map 端裁剪</td></tr><tr><td style="text-align:left"><strong>5. 动态分区倾斜</strong></td><td style="text-align:left">动态分区默认引入末尾 Reducer 合并小文件（<code class="inline-code">reshuffle.dynamicpt=true</code>），少数大分区拖垮末尾阶段</td><td style="text-align:left">当动态分区数 <code class="inline-code">&lt;= 50</code> 时关闭 <code class="inline-code">SET odps.sql.reshuffle.dynamicpt=false;</code>；实测可将 90 分钟长尾作业压缩至 <strong>9 分钟</strong></td></tr></tbody></table></div><h4 class="md-h md-h3">3. 避坑原则</h4><p class="md-p"><strong>先过滤再关联、先空值隔离再 Join、先用引擎原生参数/Hint 再手工改写 SQL</strong>，避免过度加盐导致 SQL 可维护性崩坏。</p></div></div>
+        <h2>核心得分点</h2><ul><li>结合 max/avg 耗时与 Input Records 双指标区分真数据倾斜与节点硬件慢盘</li><li>按频率高低系统掌握 JOIN / GROUP BY / COUNT(DISTINCT) / TopN / 动态分区 5 类倾斜的专属解法</li><li>理解 MapJoin 内存边界、SkewJoin 显式热点值优势及动态分区 &lt;=50 时关闭 reshuffle 的提速收益</li></ul>
+        <h2>面试高频追问</h2><ol><li>使用 SkewJoin Hint 时，如果左右两表关联字段类型不一致（INT vs STRING），为什么会静默失效？</li><li>为什么 GROUP BY 两阶段加盐对 SUM/COUNT 有效，但对中位数（PERCENTILE）不能直接套用？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://www.alibabacloud.com/help/en/maxcompute/user-guide/data-skew-tuning" target="_blank" rel="noopener noreferrer">阿里云 MaxCompute 官方文档：离线数仓 SQL 数据倾斜系统调优 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：The most common causes of data skew are listed below in descending order of frequency: JOIN, GROUP BY, COUNT(DISTINCT), ROW_NUMBER (TopN), dynamic partition.</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-3416e716">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

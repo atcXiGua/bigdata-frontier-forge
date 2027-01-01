@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>京东客服双 11 级 Apache Doris 实战：Result / SQL / Partition 三级缓存与主备双流架构如何将高峰 CPU 从 100% 压降至 30%~40%？ | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="大促期间实时大屏反复刷新极易把 OLAP 集群 CPU 打满；京东通过在 Doris 内建三级细粒度缓存（静态分区读缓存、热分区实时算）加主备双流，稳住了双 11 零级保障。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-66f80670.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="京东客服双 11 级 Apache Doris 实战：Result / SQL / Partition 三级缓存与主备双流架构如何将高峰 CPU 从 100% 压降至 30%~40%？" />
+  <meta property="og:description" content="大促期间实时大屏反复刷新极易把 OLAP 集群 CPU 打满；京东通过在 Doris 内建三级细粒度缓存（静态分区读缓存、热分区实时算）加主备双流，稳住了双 11 零级保障。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-66f80670.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"京东客服双 11 级 Apache Doris 实战：Result / SQL / Partition 三级缓存与主备双流架构如何将高峰 CPU 从 100% 压降至 30%~40%？","description":"大促期间实时大屏反复刷新极易把 OLAP 集群 CPU 打满；京东通过在 Doris 内建三级细粒度缓存（静态分区读缓存、热分区实时算）加主备双流，稳住了双 11 零级保障。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-66f80670.html","inLanguage":"zh-CN","about":"OLAP 引擎与查询加速"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-66f80670">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">OLAP 引擎与查询加速</span><span class="badge">L2</span><span class="badge">国内一线实战（携程/滴滴/快手/B站）</span></div>
+        <h1>京东客服双 11 级 Apache Doris 实战：Result / SQL / Partition 三级缓存与主备双流架构如何将高峰 CPU 从 100% 压降至 30%~40%？</h1>
+        <div class="summary"><strong>一句话看懂：</strong>大促期间实时大屏反复刷新极易把 OLAP 集群 CPU 打满；京东通过在 Doris 内建三级细粒度缓存（静态分区读缓存、热分区实时算）加主备双流，稳住了双 11 零级保障。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">电商大促（618 / 双 11）期间，客服实时大屏需高并发展示海量同比/环比多表指标，人工频繁刷新导致 Doris 集群 CPU 飙升至 100%，需设计既保实时一致性又扛住大促洪峰的缓存与高可用方案。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><h4 class="md-h md-h3">1. 为什么不用外部 Redis 缓存大屏查询？</h4><p class="md-p">在京东客服实时大屏场景中，单屏包含大量同比/环比多表复杂查询，人工反复刷新会导致 QPS 激增。若在应用层加 Redis 缓存：</p><ul class="md-list md-ul"><li><strong>数据不一致</strong>：实时流数据秒级更新，固定 TTL 缓存会返回脏旧数据；</li><li><strong>命中率低且架构重</strong>：频繁失效起不到削峰作用，还增加额外组件运维成本。</li></ul><h4 class="md-h md-h3">2. Doris 内置三级缓存分工与实战效果</h4><p class="md-p">京东 EasyOLAP 基于 Doris 组合了三种可并存、由查询解析器自动路由的缓存机制：</p><div class="md-table-wrap"><table class="md-table"><thead><tr><th style="text-align:left">缓存层级</th><th style="text-align:left">缓存粒度与失效判断</th><th style="text-align:left">最佳适用场景</th></tr></thead><tbody><tr><td style="text-align:left"><strong>Result Cache</strong></td><td style="text-align:left">存于 FE 内存，按完整查询结果快速返回</td><td style="text-align:left">极高并发重复刷屏保护</td></tr><tr><td style="text-align:left"><strong>SQL Cache</strong></td><td style="text-align:left">由「SQL 签名 + 分区 ID + 分区最新版本号」联合做 Key，任一表分区版本变更即自动失效</td><td style="text-align:left"><strong>T+1 离线更新</strong>报表，零脏读</td></tr><tr><td style="text-align:left"><strong>Partition Cache</strong></td><td style="text-align:left">将跨多天查询自动拆分为<strong>只读历史分区（走缓存）+ 实时写入分区（现算）</strong>，合并返回</td><td style="text-align:left"><strong>实时 + 历史混合查</strong>（如查近 30 天趋势，仅今天在更新，29 天直出缓存）</td></tr></tbody></table></div><p class="md-p"><strong>双 11 实测指标</strong>：未开缓存时客服主集群部分服务 <strong>CPU 飙至 100%</strong>；开启缓存后高峰期 <strong>CPU 稳定在 30% ~ 40%</strong>。</p><h4 class="md-h md-h3">3. 双 11 零级业务高可用四件套</h4><ol class="md-list md-ol"><li><strong>主备双流写入</strong>：核心 Level 0 业务同时双写主备两套 Doris 集群，并由巡检工具定时校验库表行数与 3 副本健康度，单集群故障可秒切。</li><li><strong>自定义动态分区保留</strong>：改造动态分区策略，自动保护 618 / 双 11 等大促指定历史分区不被滚动淘汰。</li><li><strong>Routine Load 攒批防 FE 队列打满</strong>：通过自研采样工具调大单批最大行数与字节数，将提交间隔控在业务容忍延迟的 1/2 以内，兼顾吞吐与时效。</li><li><strong>一键降级与秒级大查询定位</strong>：大促压力越线时一键限流非零级业务连接数与暂停非核心导入，大促后一键恢复。</li></ol></div></div>
+        <h2>核心得分点</h2><ul><li>对比外部 Redis 缓存痛点与 Doris 内置 Result/SQL/Partition 三级缓存的失效粒度差异</li><li>重点说明 Partition Cache 将跨多天查询拆成“历史只读分区缓存 + 当日热分区实时算”的核心价值</li><li>梳理双 11 零级保障四件套：主备双流、大促分区白名单保留、Routine Load 攒批调优与一键降级</li></ul>
+        <h2>面试高频追问</h2><ol><li>在多表 JOIN 查询中，如果只有小维表发生了更新，SQL Cache 和 Partition Cache 分别会发生什么？</li><li>双写主备集群时，如何低成本校验两套集群的数据一致性而不把集群查垮？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://doris.apache.org/blog/jd/" target="_blank" rel="noopener noreferrer">京东客服 Apache Doris 双 11 级 OLAP 缓存与高可用架构实践 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：For the JD Customer Service Doris main cluster, some services reached 100% CPU usage during 11.11 period without caching on; with Result Cache on, CPU usage was between 30% and 40%.</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-66f80670">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

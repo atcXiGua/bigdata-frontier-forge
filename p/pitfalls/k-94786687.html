@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ClickHouse 用明细表与 IN 子查询做亿级人群圈选引发大查询超时并拖垮集群 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="团队赶工用明细表加IN子查询算亿级人群圈选，复杂条件让CPU暴涨且耗时超20秒并影响其他查询，记住高基数交并补别用明细子查询硬算。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-94786687.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="ClickHouse 用明细表与 IN 子查询做亿级人群圈选引发大查询超时并拖垮集群" />
+  <meta property="og:description" content="团队赶工用明细表加IN子查询算亿级人群圈选，复杂条件让CPU暴涨且耗时超20秒并影响其他查询，记住高基数交并补别用明细子查询硬算。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-94786687.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"ClickHouse 用明细表与 IN 子查询做亿级人群圈选引发大查询超时并拖垮集群","description":"团队赶工用明细表加IN子查询算亿级人群圈选，复杂条件让CPU暴涨且耗时超20秒并影响其他查询，记住高基数交并补别用明细子查询硬算。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-94786687.html","inLanguage":"zh-CN","about":"OLAP 引擎与查询加速"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=pitfalls&amp;id=k-94786687">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">OLAP 引擎与查询加速</span><span class="badge">L3</span><span class="badge">字节跳动 / 火山引擎</span></div>
+        <h1>ClickHouse 用明细表与 IN 子查询做亿级人群圈选引发大查询超时并拖垮集群</h1>
+        <div class="summary"><strong>一句话看懂：</strong>团队赶工用明细表加IN子查询算亿级人群圈选，复杂条件让CPU暴涨且耗时超20秒并影响其他查询，记住高基数交并补别用明细子查询硬算。</div>
+        <h2>故障现象</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">在线人群预估业务要求响应小于 5 秒（超过 1 秒即有明显感知），但在该方案下，随着人群包增大且条件复杂，SQL 极其冗长难维护，线上频现突破 5 秒甚至超过 20 秒的超时大查询，CPU 消耗飙升，并抢占资源连带拖慢集群其他正常查询。</p></div></div>
+        <h2>底层根因</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">直觉上对 tag_id 建主键能快速捞出单标签数据，但在亿级用户规模下，单标签上亿行明细带来巨额 tag_id 冗余存储与扫表成本；当数百个大标签叠加交并补时，IN 与 NOT IN 子查询会在内存反复构建与比对超大集合，极度消耗 CPU。在底层机制上，ClickHouse 执行精确 count distinct（精确去重计数）时需在各分片生成局部哈希表中间状态，再跨节点传输至汇聚节点执行 merge（中间状态合并去重），造成高昂的网络传输与汇聚节点算力瓶颈，高并发下迅速拖慢整个集群。</p></div></div>
+        <h2>架构解法</h2><div class="card"><div class="md-prose"><p class="md-p">【先止血（应急操作）】1. 数据导入按 uid 划分独立区间分片，改写引擎执行逻辑让各分片局部算出子区间 count distinct 结果后直接回传累加，跳过高开销的聚合中间状态 merge 与跨节点数据搬运；2. 对允许微小误差的预估场景降级改用 UniqHLL12 或 UniqCombined 等近似去重函数，快速压降内存与 CPU 开销；3. 限制复杂大查询并发与资源配额，防止单条大查询拖垮在线集群。<br />【再根治（长期架构改造）】1. 表结构从明细纵表升级为 (tag_id, uids) 位图宽表，在 ClickHouse 中引入 Bitmap64（RoaringBitmap 64 位扩展）将单个标签的上亿行明细收敛为单条紧凑位图记录；2. 将冗长的 IN/NOT IN 嵌套子查询全部重写为位图交并补算子，并在查询层通过 multiCount 等 UDF 复用公共子表达式中间结果、叠加读取/中间结果/最终结果三层缓存，消除绝大多数 5 秒以上大查询，并将重复计算导致的请求 QPS 降低 4 倍以上。</p></div></div>
+        <h2>反模式警示</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">为求快速上线，在 ClickHouse 中采用 (tag_id, uid) 两列明细纵表存储人群包，每个大标签展开成上亿行记录，并将业务方动辄包含数百上千个人群包的交集、并集、补集圈选逻辑直接翻译为多层 IN、NOT IN 嵌套子查询与 OR 条件执行实时 count distinct(uid)。</p></div></div>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://developer.volcengine.com/articles/7316455520222674970" target="_blank" rel="noopener noreferrer">字节跳动：ClickHouse 在广告 DMP 与 CDP 人群圈选中的优化实践 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：其次，当人群包非常大且表达式复杂的时候查询容易超时。因为 in 和 not in 的操作是比较花费 CPU 资源的。随着数据量的不断增长 ClickHouse 在当前存储引擎的支持下也难以保证查询时间，而且这些大查询还会影响其他查询，因此我们觉得有必要做新一版的开发。...原来确实是经常有一些大的查询，有些时间久的甚至超过了 20s。</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=pitfalls&amp;id=k-94786687">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

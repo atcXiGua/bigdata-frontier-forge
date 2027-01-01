@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>网易严选 DMP 标签平台从多引擎双写收敛到 Doris 流批一体架构实践 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="把原本分散在六个库里的用户标签收口到一个引擎里，就像把多窗口排队办业务改成一窗通办，既省运维又消除双写打架。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-fef96ae2.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="网易严选 DMP 标签平台从多引擎双写收敛到 Doris 流批一体架构实践" />
+  <meta property="og:description" content="把原本分散在六个库里的用户标签收口到一个引擎里，就像把多窗口排队办业务改成一窗通办，既省运维又消除双写打架。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-fef96ae2.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"网易严选 DMP 标签平台从多引擎双写收敛到 Doris 流批一体架构实践","description":"把原本分散在六个库里的用户标签收口到一个引擎里，就像把多窗口排队办业务改成一窗通办，既省运维又消除双写打架。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-fef96ae2.html","inLanguage":"zh-CN","about":"OLAP 引擎与查询加速"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-fef96ae2">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">OLAP 引擎与查询加速</span><span class="badge">L3</span><span class="badge">Apache 开源与中文社区</span></div>
+        <h1>网易严选 DMP 标签平台从多引擎双写收敛到 Doris 流批一体架构实践</h1>
+        <div class="summary"><strong>一句话看懂：</strong>把原本分散在六个库里的用户标签收口到一个引擎里，就像把多窗口排队办业务改成一窗通办，既省运维又消除双写打架。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">网易严选作为覆盖 8 大品类的自营电商，随着 Pro 会员同比增长 65%，DMP（数据管理平台，负责用户标签与精准营销）系统需同时承接 C 端 10,000+ QPS 的高并发标签点查（要求 RT99 小于 50ms）以及实时、离线人群圈选和路径分析。早期 V1.0 架构同时混用了 Hive、HBase、Kudu、Elasticsearch、Impala 和 Redis 六套存储与计算引擎，不仅研发和运维成本极高，更因实时数据双写经常出现单边成功导致的口径不一致问题。作为平台架构负责人，应如何完成存储架构收敛并守住 SLA？</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><p class="md-p"><strong>1. 业务痛在哪与真实约束</strong>：网易严选 DMP（用户画像与精准营销平台）需要支撑跨 App、H5、PC 及三方电商渠道的用户识别、实时与离线人群圈选（如交并差计算）以及行为路径分析。业务对线上服务提出了极严苛的硬指标：点查与小表关联需要扛住超过 10,000 QPS（每秒并发查询请求数），且 RT99（99% 请求的响应耗时）必须控制在 50ms 以内，同时还要支持 SQL（结构化查询语言）自助分析、数据更新与横向扩展。</p><p class="md-p"><strong>2. 直觉常规做法为什么会翻车</strong>：直觉上最容易想到“专库专用”拼盘架构（即 V1.0 方案）：离线大表放 Hive（离线数仓存储与计算系统），基础标签点查放 HBase（分布式列式键值数据库），实时圈人与检索靠应用层双写 Kudu（列式实时分析存储）和 Elasticsearch（分布式全文检索引擎），离线计算用 Impala（内存并行查询引擎）再刷入 Redis（内存键值缓存）。这种做法在业务扩张后很快翻车：一是引擎过多导致研发适配和集群运维成本指数级上升；二是双写天然存在分布式一致性隐患，只要一侧写入成功另一侧失败，就会导致不同营销活动圈出的人群不一致，排查极其困难。</p><p class="md-p"><strong>3. 架构破局与权衡取舍</strong>：破局的核心思路是“收敛异构存储、用单引擎统一流批与高并发分析”，而非继续在双写补偿上打补丁。在 V2.0 架构演进中，团队引入 Apache Doris（实时分析型列存引擎）替代原本分散的 HBase、Kudu、Elasticsearch 和 Impala：用一份同时承载离线基础标签与实时行为数据的存储底座，统一消除多引擎双写；同时在权衡取舍上保留 Hive 承接超大规模离线底表沉淀，并通过 Spark（分布式大数据计算引擎）对 Hive 与 Doris 做联邦查询后将高频结果缓存至 Redis，既避免了全量历史明细盲目灌入在线引擎带来的存储膨胀，又大幅降低了标签模型复杂度与运维成本。</p><p class="md-p"><strong>4. 硬核落地与量化收益</strong>：落地时将离线加工后的基础标签与实时采集数据统一导入 Apache Doris 1.0，上层通过服务层向智能选品、精准触达、用户洞察提供点查、批量查询、路径分析与人群圈选能力。架构升级后取得了明确的量化收益：存储与计算引擎大幅精简，线上点查与小表关联查询在超过 10,000 QPS 的高并发压测与生产流量下，99% 查询耗时控制在 20ms 以内（V2.0 基准下 99.9% 查询控制在 50ms 以内，线上实际点查稳定保持 RT99 小于 50ms），彻底消除了双写不一致风险并显著降低了系统维护成本。</p></div></div>
+        <h2>核心得分点</h2><ul><li>以业务 SLA（高并发点查 QPS&gt;10000 与 RT99&lt;50ms）反推存储收敛边界，避免盲目堆砌异构引擎。</li><li>彻底消除应用层双写架构，通过统一存储底座同时承接离线基础标签与实时行为数据，根治数据不一致问题。</li><li>采用渐进式演进与冷热分层权衡：保留 Hive 沉淀离线底表，通过 Spark 联邦查询 Hive 与 Doris 并配合 Redis 缓存热点结果。</li><li>通过标准化 DSL 屏蔽底层存储差异，确保架构从 V1.0 多引擎升级至 V2.0 Doris 时上层业务无感平滑切换。</li></ul>
+        <h2>面试高频追问</h2><ol><li>在将 HBase 和 Elasticsearch 统一替换到 Apache Doris 的过程中，如何保证点查并发超过 10,000 QPS 且 RT99 稳定在 50ms 以内？</li><li>为什么 V2.0 没有一步到位直接下线 Hive 和 Spark，而是采用 Spark 联邦查询 Hive 与 Doris 的过渡协同架构？</li><li>如果未来按规划进一步将 Hive 和 Spark 逐步收敛到 Apache Doris，在存储成本与离线大作业稳定性上需要提前解决哪些风险？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://doris.apache.org/blog/Netease/" target="_blank" rel="noopener noreferrer">Apache Doris helped Netease create a refined operation DMP system - Apache Doris ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：In storage architecture V2.0, Apache Doris is adopted... We are currently use Apache Doris 1.0, which enables : 1. The query performance can be controlled within 20ms at 99% 2. The query performance can be controlled within 50ms at 99.9%... The query federation performance of key query and a small number of tables exceeds 10,000 QPS, with RT99&lt;50MS.</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-fef96ae2">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

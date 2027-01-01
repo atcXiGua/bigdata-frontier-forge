@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>48 核 Doris 4.0 单集群混部六大异构负载的资源隔离与架构收敛边界设计 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="小团队用一套 48 核 Doris 集群混跑六种负载，靠 Workload Group 硬隔离在线报表与重型探查，既省下多套集群运维又保住核心稳定。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-7c76e30a.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="48 核 Doris 4.0 单集群混部六大异构负载的资源隔离与架构收敛边界设计" />
+  <meta property="og:description" content="小团队用一套 48 核 Doris 集群混跑六种负载，靠 Workload Group 硬隔离在线报表与重型探查，既省下多套集群运维又保住核心稳定。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-7c76e30a.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"48 核 Doris 4.0 单集群混部六大异构负载的资源隔离与架构收敛边界设计","description":"小团队用一套 48 核 Doris 集群混跑六种负载，靠 Workload Group 硬隔离在线报表与重型探查，既省下多套集群运维又保住核心稳定。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-7c76e30a.html","inLanguage":"zh-CN","about":"大数据平台架构与成本"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-7c76e30a">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">大数据平台架构与成本</span><span class="badge">L3</span><span class="badge">Apache 开源与中文社区</span></div>
+        <h1>48 核 Doris 4.0 单集群混部六大异构负载的资源隔离与架构收敛边界设计</h1>
+        <div class="summary"><strong>一句话看懂：</strong>小团队用一套 48 核 Doris 集群混跑六种负载，靠 Workload Group 硬隔离在线报表与重型探查，既省下多套集群运维又保住核心稳定。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">某零售企业仅 8 人的大数据平台团队需要服务 70 余名分析师，目前平台已有 Iceberg 湖仓（超 1 万张表、约 5,000 个 dbt 模型）及一套承载 BI 网关的 Apache Doris 4.0 集群（3 台 8C32G FE + 6 台 8C64G BE，总计 48 vCPU、约 370 GB 内存）。团队希望进一步将实时定价、59 条 CDC 实时入库、每日百万级平台审计、68 万数据集目录检索以及 2,000 万+会员属性服务 API 整合进同一集群以压缩 FinOps 成本，但担忧多负载互相抢占导致在线 API 超时。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><p class="md-p">【平台现状与 FinOps 诉求】8 人平台团队需以高性价比支撑 70+ 分析师及六大核心负载（实时定价、多工具 BI 网关、59 条 Flink CDC 流、每日百万级审计日志、68 万资产数据目录、2,000 万+会员属性 API），避免为每个场景维护独立 Spark/EMR 或专用数据库集群。</p><p class="md-p">【单一集群混部与隔离落地】</p><ol class="md-list md-ol"><li>集约化部署规格：所有 6 类负载运行在同一套 Apache Doris 4.0 集群上——3 个 FE 节点（m7g.2xlarge，8 vCPU/32 GB 高可用）与 6 个 BE 节点（r7g.2xlarge，8 vCPU/64 GB，总计 48 vCPU、约 370 GB 内存），统一存储、协议与版本运维。</li><li>隔离先行的治理原则：通过 Doris 4.0 的 8 个 Workload Group 实施精细化隔离，包含 min_cpu_percent（CPU 下限）、max_cpu_percent（CPU 上限）及并发查询数限制。其中面向用户与应用的 Serving 负载（如 2,000 万+会员属性 API）获得 CPU 下限兜底；实时定价重算与 Ad-hoc 分析设置 CPU 硬上限，防止单一任务垄断算力引发雪崩。</li><li>整合的合理边界：果断撤并原本计划的独立 Spark/EMR 集群与 BI 离线抽取/Cube 层；但坚持保留非 Doris 专长组件——用 Flink 保障 59 条 CDC 流高可用与故障恢复、Temporal 保障复杂任务编排、Iceberg 承载 10,000+ 张湖表。</li></ol><p class="md-p">【架构收益】在不增加额外集群运维人力的前提下，每迁入一类负载即成功退役一套高成本独立系统，实现了平台统一审计（成本、浪费与趋势分析）与极高的单集群资源利用率。</p></div></div>
+        <h2>核心得分点</h2><ul><li>硬件紧凑型混部：以 3 台 m7g.2xlarge FE（高可用）与 6 台 r7g.2xlarge BE（共 48 vCPU、约 370 GB 内存）统一承载 6 类 OLAP/服务/检索负载。</li><li>资源硬隔离前置：配置 8 个 Doris 4.0 Workload Group，利用 min_cpu_percent 保障在线服务下限，max_cpu_percent 与并发上限限制定价及 Ad-hoc 突刺。</li><li>整合与解耦边界：可撤并专有 Spark/EMR 批算力及独立搜索库，但必须保留 Flink 摄入、Temporal 编排与 Iceberg 湖仓底座各自专长。</li><li>渐进式实证扩容：从 BI 直连 Iceberg 网关切入，每新增一类负载均先在真实任务上验证等价性与性能，再完成全链路迁移与老系统下线。</li></ul>
+        <h2>面试高频追问</h2><ol><li>在 6 个 BE（总计 48 vCPU）的多负载混部集群上，如何基于 Workload Group 为在线服务、实时定价和 Ad-hoc 查询设定 CPU 策略？</li><li>为什么 Silpo 选择整合 Spark 定价和 DataHub 检索进 Doris，却坚定保留了 Flink、Temporal 和 Iceberg？架构整合的边界在哪里？</li><li>8 人的平台团队在向统一 Doris 集群连续迁移 6 类异构负载时，应该制定怎样的准入验证与治理节奏？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://doris.apache.org/blog/silpo-real-time-retail-pricing-apache-doris/" target="_blank" rel="noopener noreferrer">From 10 Minutes to 75 Seconds: How Silpo Runs Real-Time Retail Pricing on Apache Doris ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：Every workload in the table runs on a single Apache Doris 4.0 cluster. Three frontend (FE) nodes, which manage metadata and plan queries, run on m7g.2xlarge instances (8 vCPUs, 32 GB) in a high-availability configuration. Six backend (BE) nodes, which store data and execute queries, run on r7g.2xlarge instances (8 vCPUs, 64 GB), for a total of 48 vCPUs and about 370 GB of memory across the BEs.</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-7c76e30a">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

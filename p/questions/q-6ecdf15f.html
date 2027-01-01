@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>千亿级用户标签实时圈人与秒级预估如何避免大 Bitmap 传输雪崩 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="把千亿条用户标签按百万人口切块并锁死在同一台机器上，算完人数再汇总，就像各省先各自点清人数再上报总数，彻底告别跨省运送整本花名册的网络拥堵。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-6ecdf15f.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="千亿级用户标签实时圈人与秒级预估如何避免大 Bitmap 传输雪崩" />
+  <meta property="og:description" content="把千亿条用户标签按百万人口切块并锁死在同一台机器上，算完人数再汇总，就像各省先各自点清人数再上报总数，彻底告别跨省运送整本花名册的网络拥堵。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-6ecdf15f.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"千亿级用户标签实时圈人与秒级预估如何避免大 Bitmap 传输雪崩","description":"把千亿条用户标签按百万人口切块并锁死在同一台机器上，算完人数再汇总，就像各省先各自点清人数再上报总数，彻底告别跨省运送整本花名册的网络拥堵。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-6ecdf15f.html","inLanguage":"zh-CN","about":"OLAP 引擎与查询加速"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-6ecdf15f">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">OLAP 引擎与查询加速</span><span class="badge">L3</span><span class="badge">Apache 开源与中文社区</span></div>
+        <h1>千亿级用户标签实时圈人与秒级预估如何避免大 Bitmap 传输雪崩</h1>
+        <div class="summary"><strong>一句话看懂：</strong>把千亿条用户标签按百万人口切块并锁死在同一台机器上，算完人数再汇总，就像各省先各自点清人数再上报总数，彻底告别跨省运送整本花名册的网络拥堵。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">某大型内容社区（知乎）建设 DMP（数据管理与人群运营平台），需要支撑 1,100 亿条用户×标签记录、250 万个标签及 8.5 亿用户的多维圈选。运营在热点事件追击和广告投放前，需要将数百乃至上千个标签条件加入购物车实时查看覆盖人数（人群预估要求 1 秒内返回），确认后生成可投放人群包（人群圈选要求 1 分钟左右完成）。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><p class="md-p">① <strong>业务痛在哪与真实约束</strong>：平台核心存储基于 Apache Doris（6 节点 64 核 256G BE 后端存储计算节点）。面对 1,100 亿级标签记录和上百个并发运营条件，如果人群预估耗时达数分钟，运营调试购物车条件就无法交互；如果人群圈选超过 10 分钟，热点事件黄金流量窗口早已错过。</p><p class="md-p">② <strong>直觉常规做法为什么会翻车</strong>：最直观的做法是建一张大宽表用 <code class="inline-code">WHERE</code> 搭配 <code class="inline-code">AND/OR/NOT</code> 扫描过滤，或者更进一步引入 <code class="inline-code">Bitmap（紧凑二进制位图索引）</code>，将用户 ID 通过 <code class="inline-code">ID Mapping（跨端设备统一编码映射）</code> 转为连续自增整数，按标签建倒排表并用 <code class="inline-code">bitmap_and</code>/<code class="inline-code">bitmap_or</code>/<code class="inline-code">bitmap_not</code> 求交并差。但实践中即使改了倒排 Bitmap 依然会翻车：因为全站 8.5 亿用户对应的单个 Bitmap 高达上百 MB，且不同标签的 Bitmap 分散在不同物理机上，每次交并差聚合都要通过 <code class="inline-code">brpc（Doris 节点通信协议）</code> 跨节点传输上百 MB 的大对象再做 <code class="inline-code">Shuffle（跨节点数据重分布传输）</code> 和 <code class="inline-code">Join</code>，网络 IO 严重拥堵，导致实际预估仍需分钟级、圈选跌至 10 分钟开外。</p><p class="md-p">③ <strong>架构破局与权衡取舍</strong>：底层破局方法是“ID 区间分治 + 数据本地预置 + 算子融合”。核心思路是放弃跨节点拉取全量 Bitmap，转而利用集合运算的分配律——全站用户的交并差等价于各互斥子区间交并差结果的汇总。为此放弃自由散列分布，强制将用户连续自增 ID 按每 100 万切为一段（0~100 万、100 万~200 万……），并在建表和写入时牺牲部分写入随机性，换取同一个百万分桶的所有标签切片严丝合缝地落在一台物理机上，让计算完全本地化。</p><p class="md-p">④ <strong>硬核落地与量化收益</strong>：在工程落地上，首先将连续属性（如年龄）离散化为区间标签，倒排表按 <code class="inline-code">tag_group、tag_value_id、置信区间标识、bitmap</code> 排序；其次利用 Doris 的 <code class="inline-code">Colocate Group（同分布分桶本地对齐组）</code> 和 <code class="inline-code">Group key</code> 特性，将每个百万分段的所有标签数据预置到同一台 BE 节点上，彻底消除计算过程中的跨机 Join 与大 Bitmap 传输；最后把嵌套的 <code class="inline-code">bitmap_not</code> 与 <code class="inline-code">bitmap_count</code> 替换为 Doris 新增的 <code class="inline-code">bitmap_and_not_count（交差集直接计数融合算子）</code>，并让多个百万分桶并行计算。最终效果上，人群预估只需各物理机上传一个整型计数值并在最后一层简单相加，从分钟级优化至几百毫秒（上千条件也在 1 秒内返回）；人群圈选只需 Shuffle 少量局部结果合并，几十到一百个条件可在 1 分钟左右完成，极复杂条件控制在 1~2 分多钟。</p></div></div>
+        <h2>核心得分点</h2><ul><li>利用连续自增整型 ID 分段分治，将全局大 Bitmap 集合运算拆解为局部互不重叠子集的并行运算</li><li>借助 Colocate Group 将同一用户分段的多维标签预置在同台物理机，彻底消除百 MB 级 brpc 网络传输与 Shuffle</li><li>通过 bitmap_and_not_count 等融合聚合算子下推，将人群预估收敛为轻量级整型计数汇总，实现毫秒级响应</li><li>将年龄等连续数值离散化为分段标签并按标签组与值排序存储，兼顾运营易用性与倒排剪枝效率</li></ul>
+        <h2>面试高频追问</h2><ol><li>当热点用户群活跃或某些百万 ID 分段内标签格外密集时，按固定 ID 分桶是否会导致单机存储或计算倾斜，如何观测与缓解？</li><li>如果在实时写入链路（如 5 个实时标签）中频繁更新某个百万分段内用户的 Bitmap，如何控制写入放大与查询抖动？</li><li>未来若不同运营反复使用相似的几百个基础条件组合，除了单次查询分桶加速，如何进一步从计算复用侧压榨性能？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://juejin.cn/post/7119050438527156255" target="_blank" rel="noopener noreferrer">知乎：基于 Apache Doris 的千亿级 DMP 标签平台架构建设实践 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：上百兆的 bitmap 进行交并差计算时性能很低...利用 Doris 中 Colocate group 特性，把每个分组内 100 万人全部放到某一台物理机上，避免网络的开销...原先人均预估可需要分钟级别完成，优化后，只需要几百毫秒便可完成，即使是复杂到上千个条件也只需要一秒就可以完成。</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-6ecdf15f">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

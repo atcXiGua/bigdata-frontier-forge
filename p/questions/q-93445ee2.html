@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>滴滴 OLAP 平台收敛降本 80% 实战：如何把 Presto + Apache Druid + ClickHouse 多引擎烟囱统一收敛到 StarRocks？ | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="一个公司同时养三四套 OLAP 引擎，不仅机器钱翻倍、数据倒来倒去容易口径打架，连分析师都搞不清该去哪查；滴滴用一套统一引擎把 60 多台机器砍到不到 10 台。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-93445ee2.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="滴滴 OLAP 平台收敛降本 80% 实战：如何把 Presto + Apache Druid + ClickHouse 多引擎烟囱统一收敛到 StarRocks？" />
+  <meta property="og:description" content="一个公司同时养三四套 OLAP 引擎，不仅机器钱翻倍、数据倒来倒去容易口径打架，连分析师都搞不清该去哪查；滴滴用一套统一引擎把 60 多台机器砍到不到 10 台。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-93445ee2.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"滴滴 OLAP 平台收敛降本 80% 实战：如何把 Presto + Apache Druid + ClickHouse 多引擎烟囱统一收敛到 StarRocks？","description":"一个公司同时养三四套 OLAP 引擎，不仅机器钱翻倍、数据倒来倒去容易口径打架，连分析师都搞不清该去哪查；滴滴用一套统一引擎把 60 多台机器砍到不到 10 台。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-93445ee2.html","inLanguage":"zh-CN","about":"大数据平台架构与成本"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-93445ee2">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">大数据平台架构与成本</span><span class="badge">L2</span><span class="badge">国内一线实战（携程/滴滴/快手/B站）</span></div>
+        <h1>滴滴 OLAP 平台收敛降本 80% 实战：如何把 Presto + Apache Druid + ClickHouse 多引擎烟囱统一收敛到 StarRocks？</h1>
+        <div class="summary"><strong>一句话看懂：</strong>一个公司同时养三四套 OLAP 引擎，不仅机器钱翻倍、数据倒来倒去容易口径打架，连分析师都搞不清该去哪查；滴滴用一套统一引擎把 60 多台机器砍到不到 10 台。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">出行平台同时在网约车、金融与监控告警等多业务线并行维护 Presto、Druid、ClickHouse 与 Kylin 多套 OLAP 集群，面临 60+ 节点高成本、数据冗余与多表 Join 能力不足问题，需要主导平台收敛降本改造。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><h4 class="md-h md-h3">1. 多 OLAP 引擎烟囱的四大隐性成本</h4><p class="md-p">滴滴早期在网约车、顺风车、两轮车、金融、能源与监控告警等业务上并行维护 <strong>Presto + Apache Druid + ClickHouse + Apache Kylin</strong> 多套引擎，随着数据量暴涨暴露出致命问题：</p><ul class="md-list md-ul"><li><strong>运维与学习成本高</strong>：每套引擎 SQL 方言、删除更新语义、扩缩容方式完全不同，用户不知道该选哪个系统。</li><li><strong>数据多份冗余与一致性风险</strong>：同一份数据要在多个引擎间反复倒腾同步链路，稍微延迟就出现报表打架。</li><li><strong>实时更新与多表 Join 短板</strong>：早期 ClickHouse 不擅长高并发多表 Join 与实时行级更新，被迫维护大量脆弱宽表链路。</li></ul><h4 class="md-h md-h3">2. 收敛方案：统一实时 + 离线 + 湖仓分析底座</h4><p class="md-p">滴滴评估后选择以 <strong>StarRocks</strong> 统一承接多类负载（全公司 30+ 集群、300+ TB 数据、日均 400 万+ QPS）：</p><ul class="md-list md-ul"><li><strong>监控告警业务线</strong>：承载每秒 <strong>45 万条写入、日增 12 TB</strong> 数据，取代旧多引擎组合。</li><li><strong>金融数据门户</strong>：日增 <strong>10 亿条</strong>记录，借助分区分桶 + 前缀/ZoneMap/Bloom Filter/Bitmap 索引 + 物化视图，实现自定义时间维度与跨数据集复杂 Join 秒级响应。</li><li><strong>直接对接数据湖</strong>：原生直查 Hive / Iceberg / Hudi / Delta Lake，不再为了做查询被迫强搬数据。</li></ul><h4 class="md-h md-h3">3. 量化降本增效成果（监控告警场景）</h4><div class="md-table-wrap"><table class="md-table"><thead><tr><th style="text-align:left">指标</th><th style="text-align:left">收敛前（多引擎烟囱）</th><th style="text-align:left">收敛后（StarRocks 统一底座）</th><th style="text-align:left">改善幅度</th></tr></thead><tbody><tr><td style="text-align:left"><strong>集群节点规模</strong></td><td style="text-align:left">60+ 节点</td><td style="text-align:left"><strong>&lt; 10 节点</strong></td><td style="text-align:left">缩容 <strong>&gt; 83%</strong></td></tr><tr><td style="text-align:left"><strong>查询 P90 延迟</strong></td><td style="text-align:left">500 ms</td><td style="text-align:left"><strong>150 ms</strong></td><td style="text-align:left">提速 <strong>4 倍</strong></td></tr><tr><td style="text-align:left"><strong>存储占用</strong></td><td style="text-align:left">基准</td><td style="text-align:left">降低 <strong>约 40%</strong></td><td style="text-align:left">省去多份冗余</td></tr><tr><td style="text-align:left"><strong>综合基础设施成本</strong></td><td style="text-align:left">基准</td><td style="text-align:left">降低 <strong>&gt; 80%</strong></td><td style="text-align:left">显著 FinOps 降本</td></tr></tbody></table></div></div></div>
+        <h2>核心得分点</h2><ul><li>系统归纳多 OLAP 引擎烟囱在运维人力、数据一致性、同步链路和机器资源上的四大隐性成本</li><li>说明统一引擎需同时具备实时更新、高并发多表 Join 与开放数据湖直查三大硬能力</li><li>用真实业务量化指标佐证降本增效（60+ 节点降至 &lt;10 节点、P90 500ms-&gt;150ms、综合降本 &gt;80%）</li></ul>
+        <h2>面试高频追问</h2><ol><li>在推动公司内部从多套 OLAP 引擎向单一引擎收敛时，存量业务迁移的灰度双跑与 SQL 兼容验证该如何设计？</li><li>统一 OLAP 引擎后，如何避免重型 Ad-hoc 大查询拖垮在线高并发监控小查询？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://www.starrocks.io/blog/reduced-80-cost-didis-journey-from-multiple-olap-engines-to-starrocks/index.html" target="_blank" rel="noopener noreferrer">滴滴出行 OLAP 统一收敛至 StarRocks 降本 80% 架构实践 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：The cluster size reduced from 60+ nodes to less than 10 nodes. Data storage volume reduced by about 40%. Overall cost reduced by more than 80%.</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-93445ee2">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

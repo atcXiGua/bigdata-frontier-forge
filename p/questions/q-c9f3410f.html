@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>基础设施正常但查询雪崩：StarRocks 应用层可用性监控体系与应急止血架构设计 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="机器 CPU 内存都正常但报表雪崩，说明缺应用层可用性观测；要盯住 P95 延迟、连接池耗尽和物化视图刷新，配齐限流止血预案。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-c9f3410f.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="基础设施正常但查询雪崩：StarRocks 应用层可用性监控体系与应急止血架构设计" />
+  <meta property="og:description" content="机器 CPU 内存都正常但报表雪崩，说明缺应用层可用性观测；要盯住 P95 延迟、连接池耗尽和物化视图刷新，配齐限流止血预案。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-c9f3410f.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"基础设施正常但查询雪崩：StarRocks 应用层可用性监控体系与应急止血架构设计","description":"机器 CPU 内存都正常但报表雪崩，说明缺应用层可用性观测；要盯住 P95 延迟、连接池耗尽和物化视图刷新，配齐限流止血预案。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-c9f3410f.html","inLanguage":"zh-CN","about":"OLAP 引擎与查询加速"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-c9f3410f">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">OLAP 引擎与查询加速</span><span class="badge">L3</span><span class="badge">Apache 开源与中文社区</span></div>
+        <h1>基础设施正常但查询雪崩：StarRocks 应用层可用性监控体系与应急止血架构设计</h1>
+        <div class="summary"><strong>一句话看懂：</strong>机器 CPU 内存都正常但报表雪崩，说明缺应用层可用性观测；要盯住 P95 延迟、连接池耗尽和物化视图刷新，配齐限流止血预案。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">某大型互联网公司 BI 与对外实时查询平台部署了 StarRocks 集群，虽然 CPU、内存及进程存活检查均无告警，但业务方频繁反馈报表 P95 延迟剧烈抖动、部分应用连接池耗尽报错，且核心物化视图未能按时刷新。需面向研发与运维团队设计应用层可用性监控体系及分级应急止血方案。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><ol class="md-list md-ol"><li>架构盲区与可用性指标分层设计：仅监控机器资源饱和度与进程存活无法感知用户真实体验，平台侧必须在应用可用性层建立三大核心维度监控，并依据业务损害面做 Critical 与 Warning 分级。Critical 级直指核心 SLA 受损：包括 Query P95 延迟超过 5000ms（starrocks_fe_query_latency_ms{quantile=&quot;0.95&quot;} &gt; 5000）以及写入事务失败率超过 5%（rate(starrocks_fe_txn_failed[5m]) * 100 &gt; 5）。Warning 级用于早期风险预警：包括查询失败率超 0.1/s 或 1 分钟内内部错误超 10 次、QPS 或连接数 1 分钟内同比上一周期激增超 100%、单用户连接数超 90（v3.1.16/v3.2.12/v3.3.4+ 支持按 user 聚合 starrocks_fe_connection_total）、以及物化视图 5 分钟内刷新失败（starrocks_fe_mv_refresh_total_failed_jobs）和 Schema Change 失败。2. 根因溯源与定位手段：当触发查询异常或 P95 突刺时，一方面通过 SHOW PROC &#x27;/current_queries&#x27; 识别长耗时资源大查询获取 QueryId 并执行 KILL 释放算力，排查窗口期 CPU、磁盘 IO 与网络流量峰值；另一方面通过 grep &#x27;State=ERR&#x27; fe.audit.log 或查询 AuditLoader 插件落表的 starrocks_audit_db__.starrocks_audit_tbl__（WHERE state = &#x27;ERR&#x27;）分离客户端原因（语法错误、客户端超时同样计入 starrocks_fe_query_err_rate）与内核异常（需在 fe.log 检索完整异常栈并配合 Dump Query 排查）。对于后台物化视图刷新异常，需联查 information_schema.materialized_views 的 IS_ACTIVE/INACTIVE_REASON 与 information_schema.task_runs 定位失败任务，必要时手动 REFRESH 或 ALTER MATERIALIZED VIEW ... ACTIVE 重新激活。3. 治理权衡与应急止血策略：针对单用户连接超 90 的连接泄漏场景，需使用 SHOW PROCESSLIST 清理异常连接，并通过 SET wait_timeout = 3600 加速空闲连接回收，应急时再通过 ALTER USER ... SET PROPERTIES (&quot;max_user_connections&quot; = &quot;1000&quot;)（v2.5 及更早版本用 SET PROPERTY FOR）临时扩容防止核心应用报错；针对突发流量导致的队列堆积雪崩，短期权衡限流上游并发并重启高 CPU 利用率 BE 节点以快速清空排队查询（写失败大面积告警时同理可评估重启 Leader FE 或报错 BE 止血），而若监控证实为持续高水位容量不足，则必须通过扩容 BE 节点从根本上消除容量瓶颈。</li></ol></div></div>
+        <h2>核心得分点</h2><ul><li>构建覆盖查询稳定性、写入健康度与后台任务可靠性的应用层可用性监控，弥补主机与进程监控盲区</li><li>按业务影响分级告警：将 P95 查询延迟超 5 秒与写入事务失败率超 5% 设为 Critical，将连接突增 100%、单用户连接超 90 及 MV/Schema Change 失败设为 Warning</li><li>结合 SHOW PROCESSLIST、SHOW PROC &#x27;/current_queries&#x27; 与 AuditLoader 审计表（state=&#x27;ERR&#x27;）精准识别大查询拥塞、连接泄漏及内核异常</li><li>制定分层应急预案：大查询就地 KILL、连接泄漏收紧 wait_timeout 并临时提额 max_user_connections、突发流量下权衡限流与重启高负载 BE 清空排队</li></ul>
+        <h2>面试高频追问</h2><ol><li>为什么 StarRocks 将 Query P95 Latency Spike 和 Write Failures 划为 Critical 级别，而将单次连接数突增或 MV 刷新失败划为 Warning 级别？</li><li>当出现单用户连接数超 90 且持续消耗资源时，在应用侧未修好连接池前，调整 wait_timeout 与调大 max_user_connections 分别起什么作用，如何权衡？</li><li>如果业务侧反映查询失败率飙升，如何利用 fe.audit.log 和 AuditLoader 插件快速区分是业务 SQL 语法/超时问题还是 StarRocks 内核异常？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://www.starrocks.io/blog/starrocks-monitor-alert-guide_part-3-application-availability" target="_blank" rel="noopener noreferrer">StarRocks Monitor &amp; Alert Guide_Part 3: Application Availability ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：At this stage, the cluster may appear healthy at the infrastructure and service level, but user-facing issues can still occur. ... An alert is triggered when the P95 query latency exceeds 5 seconds. ... An alert is triggered when a single user&#x27;s connection count exceeds 90. ... An alert is triggered when failed ingestion transactions exceed 5% of the total transactions.</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-c9f3410f">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

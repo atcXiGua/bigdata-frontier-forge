@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>海量用户行为留存与多条件圈人如何用 Bitmap 物化视图加速？ | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="传统去重交集好比每次点名都要把花名册翻出来逐行比对，把用户 ID 压缩成一张比特地图并提前预聚合，交并差就能秒级完成。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-f7c565af.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="海量用户行为留存与多条件圈人如何用 Bitmap 物化视图加速？" />
+  <meta property="og:description" content="传统去重交集好比每次点名都要把花名册翻出来逐行比对，把用户 ID 压缩成一张比特地图并提前预聚合，交并差就能秒级完成。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-f7c565af.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"海量用户行为留存与多条件圈人如何用 Bitmap 物化视图加速？","description":"传统去重交集好比每次点名都要把花名册翻出来逐行比对，把用户 ID 压缩成一张比特地图并提前预聚合，交并差就能秒级完成。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-f7c565af.html","inLanguage":"zh-CN","about":"OLAP 引擎与查询加速"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-f7c565af">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">OLAP 引擎与查询加速</span><span class="badge">L2</span><span class="badge">Apache 开源与中文社区</span></div>
+        <h1>海量用户行为留存与多条件圈人如何用 Bitmap 物化视图加速？</h1>
+        <div class="summary"><strong>一句话看懂：</strong>传统去重交集好比每次点名都要把花名册翻出来逐行比对，把用户 ID 压缩成一张比特地图并提前预聚合，交并差就能秒级完成。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">某电商及社交平台数据分析团队需要日常输出多标签用户的跨日留存指标、漏斗转化率，并支持运营圈选“既点击了购物车又浏览了收藏页”或“男性且高消费、同时排除低消费”的目标人群，且必须返回精确的去重人数和具体 <code class="inline-code">uid</code> 清单。此前通过传统 <code class="inline-code">SELECT DISTINCT COUNT</code> 配合多表 <code class="inline-code">GROUP BY JOIN</code> 执行计算，集群资源耗费巨大且响应缓慢。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><ol class="md-list md-ol"><li>业务痛在哪与真实约束：在用户留存分析、漏斗转化及“点击购物车且浏览收藏页”、“男性且高消费”等跨行为、多标签精细化圈人场景中，业务既要求 100% 精确去重计数（不允许估算误差），又需要进一步导出命中的具体用户 <code class="inline-code">uid</code> 列表用于后续营销推送。当行为事件表与标签表不断累积时，跨天、跨条件的高基数交集查询必须在秒级响应且不能拖垮集群。</li><li>直觉常规做法为什么会翻车：按常规数仓 SQL 习惯，做跨天留存或行为交集通常会写出类似 <code class="inline-code">SELECT DISTINCT COUNT(...) FROM ... GROUP BY ... JOIN ...</code> 的查询，将不同日期或不同条件筛选出的明细集合做大表关联。这种做法在生产环境极易翻车：大表 Join 伴随海量 Shuffle 与多阶段 SQL 作业调度，不仅计算精确去重极其消耗 CPU 和内存，而且每增加一个组合条件就要多一次关联扫描，集群负载迅速拉满，高并发下根本扛不住。</li><li>架构破局与权衡取舍：破局核心在于“明细保留 + 位图预聚合”。底表选用 Duplicate Key（保留全量明细的数据模型）存储原始行为事件或标签记录，按时间 Range 分区并按 <code class="inline-code">uid</code> Hash 分桶，保证原始数据零丢失且可灵活追溯；同时不直接让查询每次都扫描原始明细做去重，而是利用 Roaring Bitmap（分段压缩位图数据结构）把离散的整型 <code class="inline-code">uid</code> 编码为紧凑比特位，并用 Materialized View（自动维护的预聚合视图）将查询逻辑下沉为预先合并好的位图集合。相比把所有标签拍平建成固定宽表，这种“纵表明细 + 物化视图位图”方案在新增行为类型或标签枚举时无需频繁修改表结构，兼顾了扩展性与查询速度。</li><li>硬核落地与量化收益：在具体 SQL 与建模落地中，首先针对事件明细表 <code class="inline-code">t1</code> 创建物化视图 <code class="inline-code">user_profile_view</code>，按 <code class="inline-code">event_day, action, page</code> 维度执行 <code class="inline-code">bitmap_union(to_bitmap(uid))</code>（多行合并去重的位图聚合）生成位图列 <code class="inline-code">b_uid</code>；查询“指定日期点击购物车且浏览收藏页”的用户时，先分别筛选两类动作对应的预聚合位图并 <code class="inline-code">UNION ALL</code>，再在外层通过 <code class="inline-code">bitmap_count(bitmap_intersect(b_uid))</code>（求多组用户交集的函数并统计人数）与 <code class="inline-code">bitmap_to_string(bitmap_intersect(b_uid))</code> 一次性输出精确人数与目标 <code class="inline-code">uid</code> 列表。同样地，针对次日留存可按 <code class="inline-code">tag, date</code> 先做 <code class="inline-code">bitmap_union</code> 再对相邻两天执行 <code class="inline-code">bitmap_intersect</code>；针对标签表 <code class="inline-code">user_tag</code> 上的“男性且高消费”或人群排除场景，则可将两个子查询的位图结果关联后直接调用 <code class="inline-code">bitmap_and</code> 或 <code class="inline-code">bitmap_andnot</code>（求人群差集剔除的函数）完成集合运算。通过上述 Roaring Bitmap 与物化视图协同，把高成本的明细 Join 与去重转化为轻量级的位图内存运算，在某社交网络企业生产验证中助力画像类分析整体提速超过 30%。</li></ol></div></div>
+        <h2>核心得分点</h2><ul><li>摒弃传统 Join 去重：多日留存与漏斗交集若采用传统 <code class="inline-code">GROUP BY</code> 加大表 <code class="inline-code">JOIN</code> 做精确去重，会触发高昂的任务调度与内存开销。</li><li>Roaring Bitmap 降维：利用 <code class="inline-code">to_bitmap(uid)</code> 将整型用户 ID 转为压缩位图，将高基数交并差运算转化为极低内存占用的比特位操作。</li><li>明细与预聚合解耦：底表采用 Duplicate Key 模型保留 <code class="inline-code">event_day</code>、<code class="inline-code">action</code>、<code class="inline-code">page</code> 等全量事件明细，通过物化视图自动预聚合 <code class="inline-code">bitmap_union</code>。</li><li>灵活集合函数编排：结合 <code class="inline-code">bitmap_intersect</code> 求跨天留存或行为交集，用 <code class="inline-code">bitmap_and</code>/<code class="inline-code">bitmap_andnot</code> 实现标签人群的交集与剔除，并按需转出计数或明细。</li></ul>
+        <h2>面试高频追问</h2><ol><li>对于行为明细表上的任意条件组合圈人，为什么选择 Duplicate Key 模型配合异步/同步物化视图，而不是直接将明细全部预聚合成宽表？</li><li>在计算“男性且高消费”与行为组合交集时，使用 <code class="inline-code">bitmap_and</code> 跨 CTE Join 与使用 <code class="inline-code">UNION ALL</code> 配合 <code class="inline-code">bitmap_intersect</code> 在执行机制和适用场景上有何差异？</li><li>当业务不仅需要返回圈选人数（<code class="inline-code">bitmap_count</code>），还需要输出具体 <code class="inline-code">uid</code> 列表（<code class="inline-code">bitmap_to_string</code>）时，如何防止结果集过大导致单节点内存打满？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://www.starrocks.io/blog/user_profiling/" target="_blank" rel="noopener noreferrer">StarRocks 官方：基于 Bitmap 的用户画像、留存分析与人群圈选实战 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：StarRocks implements the Bitmap data structure based on Roaring Bitmap. In traditional distinct count, an SQL statement similar to &#x27;select distinct count...from...groupby join...&#x27; must be executed, which causes heavy load on clusters... StarRocks uses the bitmap_union function together with materialized views to accelerate user selection based on duplicate tables.</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-f7c565af">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

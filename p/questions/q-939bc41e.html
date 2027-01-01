@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TB级用户画像在线特征百万QPS下的冷热分层与三重压缩架构设计 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="TB级画像特征上百万QPS全放内存太烧钱，用冷热分层加“去字段名+Snappy+全局字典”三重瘦身，兼顾10ms低延迟与存储成本。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-939bc41e.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="TB级用户画像在线特征百万QPS下的冷热分层与三重压缩架构设计" />
+  <meta property="og:description" content="TB级画像特征上百万QPS全放内存太烧钱，用冷热分层加“去字段名+Snappy+全局字典”三重瘦身，兼顾10ms低延迟与存储成本。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-939bc41e.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"TB级用户画像在线特征百万QPS下的冷热分层与三重压缩架构设计","description":"TB级画像特征上百万QPS全放内存太烧钱，用冷热分层加“去字段名+Snappy+全局字典”三重瘦身，兼顾10ms低延迟与存储成本。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-939bc41e.html","inLanguage":"zh-CN","about":"大数据平台架构与成本"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-939bc41e">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">大数据平台架构与成本</span><span class="badge">L2</span><span class="badge">美团技术团队</span></div>
+        <h1>TB级用户画像在线特征百万QPS下的冷热分层与三重压缩架构设计</h1>
+        <div class="summary"><strong>一句话看懂：</strong>TB级画像特征上百万QPS全放内存太烧钱，用冷热分层加“去字段名+Snappy+全局字典”三重瘦身，兼顾10ms低延迟与存储成本。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">某大型互联网平台建设统一在线特征与用户画像服务（Datahub），支撑广告、推荐与搜索策略系统实时取数。线上特征规模已超过 10 亿条、总字节量达到 TB 级，策略单次请求需批量获取上千维同构画像与实体特征，服务端峰值 QPS 超过 1 万、底层存储峰值 QPS 超过 100 万，网络出口带宽均值 500Mbps、峰值达 1.5Gbps，要求服务端 TP99 延迟严格控制在 10ms 以内。如何在有限预算下同时满足高并发、高吞吐、大数据量与低延迟？</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><p class="md-p">① 业务痛在哪与真实约束：在搜索、推荐与广告等策略系统中，用户画像与商户特征从 Hive 等离线库生产后，需要在线承载 10 亿以上记录、TB 级数据量；一次请求动辄拉取上千维特征，导致服务端峰值 QPS（每秒处理的查询请求数）超 1 万、数据库批量请求峰值 QPS 超 100 万，服务端出口流量均值达 500Mbps、峰值冲到 1.5Gbps，同时还必须死守 TP99（99%请求的耗时上限）小于 10ms 的红线。</p><p class="md-p">② 直觉常规做法为什么会翻车：第一反应是把特征全塞进纯内存 KV（按主键存取的键值对）或直接用 JSON 存，但会遭遇三重翻车：首先，TB 级全放 Redis 等纯内存方案硬件成本极其高昂；其次，若直接全放磁盘型存储如 HBase，百万级批量 QPS 下的磁盘随机读很易击穿 10ms 延迟；再次，JSON 每条数据都重复带上用户年龄、性别等特征名，在千维同构场景下造成海量内存与网络带宽浪费；而若简单开启 Gzip 或高压缩级别 Deflate，单条解压耗时太长，高并发下 CPU 和延迟立刻崩盘。</p><p class="md-p">③ 架构破局与权衡取舍：第一层做“数据冷热分层”，极热数据走本地内存副本/缓存，次热且要求稳定低延迟的走全内存分布式存储（Redis/Memcache/Tair），超大规模、增长快的冷/温数据下沉到有磁盘兜底的 HBase，上层统一接口屏蔽底层引擎差异。第二层做“结构与编码三重瘦身”：放弃 JSON 的变长灵活性，采用“元数据抽取”（字段名剥离单存只留值），权衡点是增删特征需刷新元数据与数据集，换取结构性瘦身；放弃极限压缩率，依据“一次全量写入、多次逐条读取”的负载特征，选择解压极快的 Snappy（偏向高速解压的压缩算法），并避开存在平台兼容性速度异常的 LZ4 Java Unsafe（直接操作内存的压缩版）；最后针对单行压缩窗口有限的短板，补上全局字典统计，将跨行高频出现的 Pattern（高频重复出现的字节模式）重新编码。</p><p class="md-p">④ 硬核落地与量化收益：基于线上两份 10 万条、平均 300~400 字符（600~800 字节）真实特征数据集的实测，元数据抽取配合值列表存储相比 JSON 格式直接实现 2~10 倍空间节约；单条短文本叠加 Snappy 字节压缩与全局字典编码后，在不破坏 10ms TP99 响应约束的前提下大幅削减内存占用与峰值 1.5Gbps 的网络出口压力，同时通过 Redis/HBase 分层让 TB 级规模扩展具备可持续的硬件成本结构。</p></div></div>
+        <h2>核心得分点</h2><ul><li>分层路由思维：按访问热度和 SLA 将特征切分到“本地内存副本/缓存 + 全内存分布式缓存（Redis/Tair）+ 磁盘兜底 KV（HBase）”，避免单一介质通吃导致的成本或延迟失控。</li><li>读写特征驱动压缩选型：在线特征属于“一次全量写、高频逐条读”，应优先优化解压速度与空间压缩比的平衡（选用 Snappy），而非盲目追求极限压缩比。</li><li>三层去冗余叠加：结构层用元数据抽取剥离同构字段名（省 2~10 倍），字节层用 Snappy 做单行无损压缩，全局层用字典编码消除跨行高频重复模式。</li><li>定量评估网络与存储收益：高维批量请求下带宽（峰值 1.5Gbps）往往先于 CPU 成为瓶颈，以可接受的轻量 CPU 解压换取数倍内存和出口带宽节约是高性价比取舍。</li></ul>
+        <h2>面试高频追问</h2><ol><li>如果业务新增或下线一个用户画像标签，采用“元数据抽取”格式会导致什么改造成本？如何与 JSON 格式或强类型元数据固化做演进权衡？</li><li>在 10 万条 600~800 字节特征记录的基准测试中，为什么平台兼容性会成为 LZ4 Java Unsafe/Safe 版本的否决项？如果换成全局字典压缩，字典膨胀和更新如何治理？</li><li>当某个极热维度的数据无法完全塞进本地内存、而长尾维度又落在 HBase 时，上层策略服务如何通过统一路由层屏蔽 Redis/Tair 与 HBase 的延迟毛刺差异？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://tech.meituan.com/2017/07/06/online-feature-system.html" target="_blank" rel="noopener noreferrer">美团技术团队：人工智能在线特征系统中的数据存取技术 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：服务端峰值QPS超过1万，数据库峰值QPS超过100万（批量请求造成）... 数据条数也会超过10亿，字节量会达到TB级... 服务端TP99指标需要在10ms以下... 我们在实践中采用了元数据抽取作为存储方案，相比JSON格式，有2~10倍的空间节约... 综合上述实验中各个算法的表现，Snappy是较为合适我们的需求。</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-939bc41e">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

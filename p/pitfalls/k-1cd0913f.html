@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>高并发在线特征客户端使用 JVM 堆内缓存引发频繁 Full GC | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="高QPS特征服务图省事用JVM堆内缓存，结果对象进老年代后被LRU淘汰直接引爆Full GC，改存堆外内存才能彻底止血。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-1cd0913f.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="高并发在线特征客户端使用 JVM 堆内缓存引发频繁 Full GC" />
+  <meta property="og:description" content="高QPS特征服务图省事用JVM堆内缓存，结果对象进老年代后被LRU淘汰直接引爆Full GC，改存堆外内存才能彻底止血。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-1cd0913f.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"高并发在线特征客户端使用 JVM 堆内缓存引发频繁 Full GC","description":"高QPS特征服务图省事用JVM堆内缓存，结果对象进老年代后被LRU淘汰直接引爆Full GC，改存堆外内存才能彻底止血。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-1cd0913f.html","inLanguage":"zh-CN","about":"大数据平台架构与成本"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=pitfalls&amp;id=k-1cd0913f">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">大数据平台架构与成本</span><span class="badge">L3</span><span class="badge">美团技术团队</span></div>
+        <h1>高并发在线特征客户端使用 JVM 堆内缓存引发频繁 Full GC</h1>
+        <div class="summary"><strong>一句话看懂：</strong>高QPS特征服务图省事用JVM堆内缓存，结果对象进老年代后被LRU淘汰直接引爆Full GC，改存堆外内存才能彻底止血。</div>
+        <h2>故障现象</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">随着线上特征读取 QPS 升高，客户端 JVM 出现高频 Young GC 与频繁 Full GC，老年代垃圾堆积速度随 QPS 同步飙升，直接拖慢在线特征服务的响应延迟，威胁服务端 TP99 小于 10ms 的核心 SLA 指标。</p></div></div>
+        <h2>底层根因</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">直觉上在客户端本地缓存特征能减少对远端 KV（键值存储系统）的访问，但缓存机制与 JVM（Java虚拟机运行环境）分代垃圾回收在目标上存在根本矛盾。缓存追求把热数据长期留在内存中，而垃圾回收的目标是释放失去引用的对象。当线上 QPS 走高时，请求产生的数据不断写入缓存并触发高频 Young GC（新生代垃圾回收），把缓存对象持续从新生代推进老年代；待缓存写满、按 LRU（最近最少使用淘汰算法）将冷数据踢出缓存时，这些失去引用的冷数据早已进入老年代，因而直接制造出老年代垃圾并引发 Full GC（全堆停顿式垃圾回收）。更关键的是，垃圾产生速度几乎与缓存容量大小无关，而是正比于 Young GC 频率和堆缓存淘汰速度，两者均随 QPS 线性上升，堆内缓存实质上变成了一条通向老年代的“垃圾管道”。</p></div></div>
+        <h2>架构解法</h2><div class="card"><div class="md-prose"><p class="md-p">先止血（应急操作）：当线上因高 QPS 突增触发频繁 Full GC、威胁接口 TP99 低于 10ms 的指标时，先在客户端旁路或缩减高淘汰率特征的堆内缓存，限制单机并发请求或对非核心特征降级，快速切断“对象晋升老年代再被淘汰”的垃圾产生链路，保住在线特征服务稳定性。再根治（长期架构改造与可迁移方法）：高并发本地特征缓存应避免采用 JVM 分代管理内存，改将缓存对象序列化后存入堆外内存（不受GC管理的原生内存），例如引入 Ehcache、BigMemory 等第三方堆外方案或改造 JVM 底层实现堆内免 GC 存储；同时在全局存取架构上落实冷热数据分层——极热特征走本地内存副本或堆外缓存，低频但要求稳定低延迟的特征走全内存分布式 KV（如 Redis/Memcache/Tair），十亿级以上或快速增长的海量特征走带磁盘兜底的存储（如 HBase），从源头压低本地堆内缓存的淘汰压力。</p></div></div>
+        <h2>反模式警示</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">在服务端峰值 QPS 超 1 万、数据库批量请求 QPS 超 100 万的在线特征客户端中，为了实现方便直接采用 JVM 堆内缓存并配合 LRU 算法缓存冷热特征数据，未考虑高并发下缓存淘汰与分代内存回收机制的冲突。</p></div></div>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://tech.meituan.com/2017/07/06/online-feature-system.html" target="_blank" rel="noopener noreferrer">美团技术团队：人工智能在线特征系统中的数据存取技术 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：随着请求产生的数据会不断加入缓存，QPS较高的情形下，Young GC频繁发生，会不断促使缓存所占用的内存从新生代移向老年代...淘汰老年代的缓存，就会产生老年代的垃圾，从而引发Full GC...堆内缓存仿佛成了一个通向老年代的垃圾管道，QPS越高，垃圾产生越快！</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=pitfalls&amp;id=k-1cd0913f">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

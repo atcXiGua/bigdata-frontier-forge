@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Spark SQL 读写 Parquet 分区表入门必懂：自动分区发现、Schema Merging 开销与 Hive 元数据缓存刷新机制是什么？ | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="Parquet 是离线数仓最常用的列存格式，但新手常踩三个坑：读子目录丢分区列、全局开 schema 合并拖垮 Driver、Hive 改完表 Spark 却查到旧结果。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-12cec7a0.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="Spark SQL 读写 Parquet 分区表入门必懂：自动分区发现、Schema Merging 开销与 Hive 元数据缓存刷新机制是什么？" />
+  <meta property="og:description" content="Parquet 是离线数仓最常用的列存格式，但新手常踩三个坑：读子目录丢分区列、全局开 schema 合并拖垮 Driver、Hive 改完表 Spark 却查到旧结果。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-12cec7a0.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Spark SQL 读写 Parquet 分区表入门必懂：自动分区发现、Schema Merging 开销与 Hive 元数据缓存刷新机制是什么？","description":"Parquet 是离线数仓最常用的列存格式，但新手常踩三个坑：读子目录丢分区列、全局开 schema 合并拖垮 Driver、Hive 改完表 Spark 却查到旧结果。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-12cec7a0.html","inLanguage":"zh-CN","about":"离线数仓建模与调优"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-12cec7a0">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">离线数仓建模与调优</span><span class="badge">L1</span><span class="badge">Apache 开源与中文社区</span></div>
+        <h1>Spark SQL 读写 Parquet 分区表入门必懂：自动分区发现、Schema Merging 开销与 Hive 元数据缓存刷新机制是什么？</h1>
+        <div class="summary"><strong>一句话看懂：</strong>Parquet 是离线数仓最常用的列存格式，但新手常踩三个坑：读子目录丢分区列、全局开 schema 合并拖垮 Driver、Hive 改完表 Spark 却查到旧结果。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">在 Hive + Spark 混合离线数仓环境中，团队普遍以 Parquet 作为底层存储格式，新手常遇到读子分区路径丢失分区字段、全局开 schema 合并作业变慢及 Hive 重刷后 Spark 查出旧数据等问题。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><h4 class="md-h md-h3">1. 自动分区发现（Partition Discovery）与 <code class="inline-code">basePath</code> 坑</h4><p class="md-p">Spark SQL 读取 <code class="inline-code">table/gender=male/country=CN/data.parquet</code> 目录时，会自动把路径中的 <code class="inline-code">key=value</code> 推导为分区列并自动推断数据类型（可用 <code class="inline-code">spark.sql.sources.partitionColumnTypeInference.enabled=false</code> 强制保留 STRING，避免前导零被吞掉，如 <code class="inline-code">&#x27;001&#x27;</code> 变成 <code class="inline-code">1</code>）。</p><ul class="md-list md-ul"><li><strong>常见误区</strong>：如果直接传入子目录路径 <code class="inline-code">path/to/table/gender=male</code>，<code class="inline-code">gender</code> 将<strong>不再</strong>被识别为分区列；必须通过 <code class="inline-code">.option(&quot;basePath&quot;, &quot;path/to/table/&quot;)</code> 指定根路径。</li></ul><h4 class="md-h md-h3">2. Schema Evolution 与 <code class="inline-code">mergeSchema</code> 性能代价</h4><p class="md-p">Parquet 支持文件级模式演进（不同历史分区文件列数不同），但因为合并全部分区文件的 Footer 元数据开销极高，Spark <strong>默认关闭</strong>（<code class="inline-code">spark.sql.parquet.mergeSchema = false</code>）。</p><ul class="md-list md-ul"><li><strong>生产建议</strong>：仅在确认存在跨文件加减列的历史回溯任务中，于<strong>单次读取</strong>显式指定 <code class="inline-code">.option(&quot;mergeSchema&quot;, &quot;true&quot;)</code>，严禁全局常开。</li></ul><h4 class="md-h md-h3">3. Hive / Parquet Schema 对齐与元数据缓存刷新</h4><p class="md-p">Spark 读取 Hive Parquet 表时默认启用内置向量化 Parquet 解析器（<code class="inline-code">spark.sql.hive.convertMetastoreParquet = true</code>），并会对 Parquet 元数据进行缓存以加速查询：</p><ul class="md-list md-ul"><li><strong>对齐规则</strong>：Hive 大小写不敏感且全列可空，Parquet 大小写敏感且区分可空性；合并后以 <strong>Hive 元数据定义的列集合</strong>为准（仅存于 Parquet 的多出列会被丢弃，仅存于 Hive 的列补 NULL）。</li><li><strong>必须刷新缓存</strong>：当下游表由 <strong>Hive CLI / 外部工具 / HDFS 直接覆盖</strong>更新后，长驻 Spark ThriftServer / Session 中必须执行 <code class="inline-code">REFRESH TABLE db.tbl;</code>，否则会读到过期文件列表甚至报 <code class="inline-code">FileNotFoundException</code>。</li></ul></div></div>
+        <h2>核心得分点</h2><ul><li>解释 Parquet 自动分区发现、类型推断陷阱与读取子目录时必须传 basePath 的原因</li><li>说明 spark.sql.parquet.mergeSchema 默认关闭的性能考量与单次按需开启规范</li><li>讲清 Hive 与 Parquet Schema 对齐规则及外部覆盖更新后执行 REFRESH TABLE 的必要性</li></ul>
+        <h2>面试高频追问</h2><ol><li>如果 Hive 表的某列在历史 Parquet 文件里是 INT，新分区改成了 BIGINT，Spark 读取时会发生什么？如何安全迁移？</li><li>为什么 partitionColumnTypeInference.enabled=true 在带前导零的业务编码分区上容易引发隐蔽 Join 失败？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://spark.apache.org/docs/latest/sql-data-sources-parquet.html" target="_blank" rel="noopener noreferrer">Apache Spark SQL 官方文档：Parquet 数据源分区发现与元数据管理 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：Spark SQL caches Parquet metadata for better performance. If these tables are updated by Hive or other external tools, you need to refresh them manually to ensure consistent metadata.</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-12cec7a0">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

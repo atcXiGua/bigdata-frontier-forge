@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>用户画像与标签圈选系统如何替代 ES + HBase 双引擎架构？ | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="用 ES 查索引配 HBase 存明细就像拿两个本子来回对账，换成支持原生位图的统一引擎，才算把算盘和账本合二为一。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-e2396d59.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="用户画像与标签圈选系统如何替代 ES + HBase 双引擎架构？" />
+  <meta property="og:description" content="用 ES 查索引配 HBase 存明细就像拿两个本子来回对账，换成支持原生位图的统一引擎，才算把算盘和账本合二为一。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-e2396d59.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"用户画像与标签圈选系统如何替代 ES + HBase 双引擎架构？","description":"用 ES 查索引配 HBase 存明细就像拿两个本子来回对账，换成支持原生位图的统一引擎，才算把算盘和账本合二为一。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-e2396d59.html","inLanguage":"zh-CN","about":"大数据平台架构与成本"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-e2396d59">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">大数据平台架构与成本</span><span class="badge">L2</span><span class="badge">Apache 开源与中文社区</span></div>
+        <h1>用户画像与标签圈选系统如何替代 ES + HBase 双引擎架构？</h1>
+        <div class="summary"><strong>一句话看懂：</strong>用 ES 查索引配 HBase 存明细就像拿两个本子来回对账，换成支持原生位图的统一引擎，才算把算盘和账本合二为一。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">某微博及社交网络运营平台需要支撑精准营销、风控预警、效果评估与渠道分析。运营人员高频通过平台圈选多条件（AND/OR）组合标签人群并返回目标用户明细，随着数据体量持续膨胀，平台面临高并发聚合与精确去重计算压力。此前团队采用 Apache HBase 存储明细数据、Elasticsearch 加速检索的双引擎架构，但出现跨索引多次查询耗时久、无法用标准 SQL 做 Join 与聚合、定制开发与维护成本居高不下的瓶颈。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><ol class="md-list md-ol"><li>业务痛在哪与真实约束：在精准营销、群体分析、风控预警与渠道归因等精细化运营场景中，运营人员需要按任意 AND/OR 条件组合海量标签并快速圈出目标人群。系统既要支撑海量用户规模下的灵活检索，又要保证精确去重计数（Exact Distinct Count）以及标签聚合带来的高并发查询，对延迟控制与开发迭代效率提出了严苛约束。</li><li>直觉常规做法为什么会翻车：很多团队早期数据量较小时直接上 Elasticsearch 做存储和查询，数据量膨胀后演进为 Apache HBase 存明细、Elasticsearch 做索引加速的双引擎方案。这种拼接架构很快会撞上三堵墙：首先，ES 缺乏完整的标准 SQL 能力，不支持跨表 Join 与复杂聚合，业务侧不得不编写大量定制代码，先分多次查索引再在应用层手动聚合；其次，跨组件同步链路长、架构沉重、扩展性差；最后，面对高并发聚合与精确去重时集群资源消耗极大，运维与研发成本双高。</li><li>架构破局与权衡取舍：核心破局思路是“引擎收敛、算存协同”——放弃多套异构检索组件的拼装，选用新一代 MPP（大规模并行处理架构）OLAP 引擎作为统一底座。相比继续在 ES 上打补丁或堆砌定制中间件，选择原生支持标准 SQL、向量化执行引擎（按列批量并行处理）以及 CBO（基于代价的查询优化器）的架构，既能直接用标准 SQL 完成多表关联和聚合，又把原本散落在应用层的集合逻辑下沉到引擎层，大幅降低定制开发与跨组件运维的复杂度。</li><li>硬核落地与量化收益：在 StarRocks 落地实践中，底座通过集成基于 Roaring Bitmap（高效压缩位图数据结构）的 Bitmap 类型，原生支撑交并差集合运算与精确去重计数，不再需要应用层多次轮询索引；同时可利用 <code class="inline-code">BITMAP_TO_ARRAY</code> 函数配合 <code class="inline-code">UNNEST</code>（单列数组拆分成多行）算子，将压缩后的用户位图直接展开为明细行以支撑精准触达。在某微博及社交网络企业的真实生产环境测试与部署中，该方案替代传统复杂方案后，将用户画像与分析整体性能提升了 30% 以上，同时显著简化了系统架构与日常运维。</li></ol></div></div>
+        <h2>核心得分点</h2><ul><li>识别双引擎痛点：ES + HBase 架构缺乏标准 SQL 的 Join 与聚合能力，导致圈人需多次索引检索并二次聚合，开发与维护成本极高。</li><li>统一引擎收敛：采用具备向量化执行引擎与 CBO 的 MPP 数据库，以标准 SQL 统一承载多表关联、高并发明细查询与精确去重。</li><li>原生位图能力：依托 Roaring Bitmap 实现高效的集合交并差计算与精确去重，并支持通过 BITMAP_TO_ARRAY 配合 UNNEST 完成行列转换。</li><li>量化落地验证：在微博与社交网络企业生产实践中，该架构方案将用户画像分析整体性能提升了 30% 以上。</li></ul>
+        <h2>面试高频追问</h2><ol><li>在将 ES + HBase 架构向 StarRocks 收敛时，哪些场景仍需保留明细行级能力，如何利用 BITMAP_TO_ARRAY 与 UNNEST 还原单列标签到明细用户行？</li><li>面对营销圈选中的高并发聚合查询，StarRocks 的向量化引擎与 CBO 相比传统方案分别在哪些算子阶段减少了调度与资源开销？</li><li>当业务需要同时支撑精准营销圈人与风控预警的复杂标签组合时，如何权衡统一架构的运维简化与现有大数据生态的迁移改造成本？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://www.starrocks.io/blog/user_profiling/" target="_blank" rel="noopener noreferrer">StarRocks 官方：基于 Bitmap 的用户画像、留存分析与人群圈选实战 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：When data volume becomes large, customers use Apache HBase to store detailed data and use Elasticsearch to accelerate queries... Insufficient SQL capabilities because join and aggregate operations are not supported... Practices show that StarRocks accelerates user profiling by more than 30% for an enterprise engaged in microblogging and social networking services.</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-e2396d59">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

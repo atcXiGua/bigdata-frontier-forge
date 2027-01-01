@@ -1,0 +1,3180 @@
+[
+  {
+    "anti_pattern": "直接对拉链表原地覆盖却未保留昨日分区备份，导致某天增量异常重跑时历史拉链被重复闭链污染，无法幂等回滚。",
+    "date": "2026-11-24",
+    "evidence_quote": "针对状态频繁变更但总数据量庞大的订单与会员维表，采用按日全量镜像存储开销过大，拉链表通过 start_date 与 end_date 精确记录每条记录的历史生命周期切片。",
+    "id": "p-bd-dw-zipper-sql-l1",
+    "level": "L2",
+    "lifecycle": "classic",
+    "plain_summary": "一套拿来即用的标准拉链表日更新 SQL 模板，清晰演示历史记录闭链、新变记录开链以及无损重跑写法。",
+    "role": "离线数仓建模研发工程师",
+    "source_title": "美团技术团队：美团点评酒旅数据仓库建设实践（离线数仓分层与建模规范）",
+    "source_url": "https://tech.meituan.com/2017/05/26/hotel-dw-layer-topic.html",
+    "sub_tags": [
+      "维度建模与数仓分层"
+    ],
+    "template": "-- 目标表：{{target_zipper_table}} | 日增量表：{{ods_inc_table}} | 业务日期：{{biz_date}}\nINSERT OVERWRITE TABLE {{target_zipper_table}}\n-- 1. 历史已闭链数据原样保留 + 历史在用数据若当日有变更则闭链（end_date 置为 {{biz_date}}）\nSELECT\n    old.{{primary_key}},\n    old.{{attr_columns}},\n    old.start_date,\n    CASE\n        WHEN old.end_date = '9999-12-31' AND inc.{{primary_key}} IS NOT NULL THEN '{{biz_date}}'\n        ELSE old.end_date\n    END AS end_date\nFROM {{target_zipper_table}} old\nLEFT JOIN (\n    SELECT {{primary_key}} FROM {{ods_inc_table}} WHERE dt = '{{biz_date}}'\n) inc ON old.{{primary_key}} = inc.{{primary_key}}\nUNION ALL\n-- 2. 当日新增与变更记录以开链状态（end_date = '9999-12-31'）写入\nSELECT\n    {{primary_key}},\n    {{attr_columns}},\n    '{{biz_date}}' AS start_date,\n    '9999-12-31' AS end_date\nFROM {{ods_inc_table}}\nWHERE dt = '{{biz_date}}';",
+    "title": "离线数仓标准拉链表（SCD Type 2）日增量闭链与开链 SQL 模板",
+    "topic": "离线数仓建模与调优",
+    "tuning_tips": "生产务必按 dt 分区保存近 7 天完整拉链镜像或配合临时过渡表校验行数后再切分区；查询某历史日期 D 快照时条件为 start_date <= D AND end_date > D。",
+    "use_case": "适用于日增变更比例 < 15%、总行数亿级且需要支持历史任意一天状态回溯（如订单状态流转、用户会员等级变迁）的离线数仓核心表。",
+    "variables": [
+      {
+        "description": "目标拉链表库表名（如 dwd.dwd_trade_order_zipper）",
+        "name": "target_zipper_table"
+      },
+      {
+        "description": "当日增量变更贴源表名（需保证主键当日已去重取最新）",
+        "name": "ods_inc_table"
+      },
+      {
+        "description": "当前调度业务日期（格式 YYYY-MM-DD）",
+        "name": "biz_date"
+      },
+      {
+        "description": "业务唯一主键字段名（如 order_id 或 user_id）",
+        "name": "primary_key"
+      },
+      {
+        "description": "需要追踪历史状态变化的业务属性列清单",
+        "name": "attr_columns"
+      }
+    ],
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W48"
+  },
+  {
+    "anti_pattern": "将 autoBroadcastJoinThreshold 盲目调到 1GB 以上，或关闭 AQE 死写固定 200 个分区，极易引发 Driver OOM 或下游产生数万个 1MB 小文件。",
+    "date": "2026-11-26",
+    "evidence_quote": "开启 Spark 3.x AQE 自动合并小分区与倾斜 Join 拆分，并合理控制 Broadcast 阈值与动态资源伸缩，可显著消除离线数仓作业的长尾和小文件顽疾。",
+    "id": "p-bd-spark-aqe-skew-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "plain_summary": "覆盖 Spark 3.x AQE 自动合小分区、倾斜拆分与动态调整广播阈值的生产参数基线，复制填参即可稳住离线作业。",
+    "role": "Spark 离线计算性能调优工程师",
+    "source_title": "Apache Spark SQL 官方文档：Performance Tuning（AQE 自适应调优与数据倾斜优化）",
+    "source_url": "https://spark.apache.org/docs/latest/sql-performance-tuning.html#optimizing-skew-joins",
+    "sub_tags": [
+      "Spark 离线调优与防倾斜"
+    ],
+    "template": "-- Spark SQL 生产基线调优参数集（作业名：{{job_name}}）\nSET spark.sql.adaptive.enabled=true;\nSET spark.sql.adaptive.coalescePartitions.enabled=true;\nSET spark.sql.adaptive.advisoryPartitionSizeInBytes={{target_partition_mb}}m;\nSET spark.sql.adaptive.skewJoin.enabled=true;\nSET spark.sql.adaptive.skewJoin.skewedPartitionFactor=5;\nSET spark.sql.adaptive.skewJoin.skewedPartitionThresholdInBytes={{skew_threshold_mb}}m;\nSET spark.sql.autoBroadcastJoinThreshold={{broadcast_mb}}m;\nSET spark.sql.shuffle.partitions={{initial_shuffle_partitions}};\n-- 写入端控制小文件并启用高压缩比\nSET spark.sql.parquet.compression.codec=zstd;\nSET spark.sql.files.maxRecordsPerFile={{max_records_per_file}};\n-- 建议在最终 INSERT 前配合 DISTRIBUTE BY CAST(RAND() * {{output_file_num}} AS INT) 控制输出文件数",
+    "title": "Spark 3.x 生产级 AQE 自适应调优与防倾斜/防小文件参数模板",
+    "topic": "离线数仓建模与调优",
+    "tuning_tips": "对千万行以上大表做全量回刷时，优先开启 spark.dynamicAllocation.enabled=true 并配合 Celeborn Remote Shuffle 防止单节点本地磁盘打满。",
+    "use_case": "适用于百 GB 至 TB 级 Spark SQL 离线数仓加工、多表关联长尾严重或输出目录产生大量碎小文件的常规生产作业基线模板。",
+    "variables": [
+      {
+        "description": "当前调度的离线数仓作业名称",
+        "name": "job_name"
+      },
+      {
+        "description": "AQE 合并后目标单分区体积 MB（推荐 128~256）",
+        "name": "target_partition_mb"
+      },
+      {
+        "description": "判定为倾斜分区的最小字节阈值 MB（推荐 256）",
+        "name": "skew_threshold_mb"
+      },
+      {
+        "description": "自动广播小表阈值 MB（推荐 64~100，防 Driver OOM）",
+        "name": "broadcast_mb"
+      },
+      {
+        "description": "初始 Shuffle 分区数（推荐按数据量设 400~2000，由 AQE 自动向下合并）",
+        "name": "initial_shuffle_partitions"
+      },
+      {
+        "description": "单文件最大行数上限（防热点写爆单文件，推荐 2000000）",
+        "name": "max_records_per_file"
+      },
+      {
+        "description": "期望单分区最终输出文件数（按分区总大小 / 128MB 估算）",
+        "name": "output_file_num"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W48"
+  },
+  {
+    "anti_pattern": "未配置 table.exec.state.ttl 且 Checkpoint 间隔设为 5 秒、未留 min-pause，运行数周后 RocksDB 状态无限膨胀导致作业频繁 OOM 与磁盘耗尽。",
+    "date": "2026-11-28",
+    "evidence_quote": "生产超大状态 Flink 作业必须开启 RocksDB 增量 Checkpoint、托管内存绑定与 State TTL，并在吞吐高峰结合 MiniBatch 与非对齐检查点保障作业稳态。",
+    "id": "p-bd-flink-rocksdb-cp-l2",
+    "level": "L3",
+    "lifecycle": "active",
+    "plain_summary": "整合 RocksDB 增量快照、本地盘目录、内存托管与非对齐 Checkpoint 的 Flink 实时作业生产配置模板。",
+    "role": "Flink 实时计算平台研发工程师",
+    "source_title": "Apache Flink 官方博客：How to identify the source of backpressure?（反压定位与状态调优）",
+    "source_url": "https://flink.apache.org/2021/07/07/how-to-identify-the-source-of-backpressure/",
+    "sub_tags": [
+      "Flink 状态、Checkpoint 与反压",
+      "实时数仓与维表关联"
+    ],
+    "template": "# Flink 生产核心参数模板（作业：{{flink_job_name}}）\nstate.backend.type: rocksdb\nstate.backend.incremental: true\nstate.backend.rocksdb.memory.managed: true\nstate.backend.rocksdb.localdir: {{local_nvme_dir}}\nexecution.checkpointing.interval: {{cp_interval_sec}}s\nexecution.checkpointing.timeout: {{cp_timeout_sec}}s\nexecution.checkpointing.min-pause: {{cp_min_pause_sec}}s\nexecution.checkpointing.max-concurrent-checkpoints: 1\nexecution.checkpointing.unaligned.enabled: {{enable_unaligned_cp}}\nexecution.checkpointing.aligned-checkpoint-timeout: 30s\n# Flink SQL 状态过期与吞吐优化\ntable.exec.state.ttl: {{state_ttl_hours}} h\ntable.exec.mini-batch.enabled: true\ntable.exec.mini-batch.allow-latency: 5 s\ntable.exec.mini-batch.size: 5000\ntable.optimizer.agg-phase-strategy: TWO_PHASE",
+    "title": "Flink 生产级 RocksDB 状态后端、增量 Checkpoint 与反压治理配置模板",
+    "topic": "Flink 实时计算与流批一体",
+    "tuning_tips": "配合 aligned-checkpoint-timeout: 30s 可实现平时走轻量对齐检查点、仅在突发重度反压 30 秒过不去时自动降级为非对齐检查点，兼顾快照体积与大促存活率。",
+    "use_case": "适用于状态规模在数十 GB 至 TB 级、包含多流 Join 或大窗口去重聚合的 Flink SQL / DataStream 实时生产作业配置基线。",
+    "variables": [
+      {
+        "description": "Flink 实时作业名称与业务域标识",
+        "name": "flink_job_name"
+      },
+      {
+        "description": "TaskManager 挂载的高速本地 NVMe SSD 路径",
+        "name": "local_nvme_dir"
+      },
+      {
+        "description": "Checkpoint 触发周期秒数（实时数仓推荐 60~180）",
+        "name": "cp_interval_sec"
+      },
+      {
+        "description": "单次 Checkpoint 超时秒数（推荐 300~600）",
+        "name": "cp_timeout_sec"
+      },
+      {
+        "description": "两次 Checkpoint 间最小静默间隔秒数（推荐 30~60 防背靠背打满）",
+        "name": "cp_min_pause_sec"
+      },
+      {
+        "description": "大促反压场景是否开启非对齐检查点（true 或 false）",
+        "name": "enable_unaligned_cp"
+      },
+      {
+        "description": "SQL 状态过期保留小时数（如双流 Join 设 24 或 72）",
+        "name": "state_ttl_hours"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W48"
+  },
+  {
+    "anti_pattern": "大流量写入表既开启 full-compaction 又在同一作业内联执行压缩，且不设 snapshot.time-retained，导致对象存储文件数暴涨与 Checkpoint 频繁超时。",
+    "date": "2026-11-29",
+    "evidence_quote": "在 Paimon 主键表上启用 Deletion Vector、合理分桶与 Snapshot 过期策略，配合 write-only 独立 Compaction，可同时满足 Flink 高频 CDC 入湖与下游毫秒/秒级 OLAP 分析。",
+    "id": "p-bd-paimon-lakehouse-ddl-l2",
+    "level": "L3",
+    "lifecycle": "active",
+    "plain_summary": "标准 Paimon 主键表建表模板，内置 Deletion Vector、分桶与读写分离参数，适配 Flink CDC 实时入湖加批查。",
+    "role": "湖仓一体架构师",
+    "source_title": "Apache Paimon 官方文档：Dedicated Compaction（读写分离压缩与 Deletion Vector 调优）",
+    "source_url": "https://paimon.apache.org/docs/master/maintenance/dedicated-compaction/",
+    "sub_tags": [
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "OLAP 引擎（Doris / StarRocks / CK）",
+      "Spark 离线调优与防倾斜"
+    ],
+    "template": "-- Apache Paimon 流批一体主键表标准模板\nCREATE TABLE {{catalog_db}}.{{table_name}} (\n    {{primary_key}} BIGINT,\n    {{business_columns}},\n    dt STRING,\n    PRIMARY KEY (dt, {{primary_key}}) NOT ENFORCED\n) PARTITIONED BY (dt)\nWITH (\n    'bucket' = '{{bucket_num}}',\n    'bucket-key' = '{{primary_key}}',\n    'merge-engine' = 'deduplicate',\n    'changelog-producer' = '{{changelog_mode}}',\n    'deletion-vectors.enabled' = 'true',\n    'file.format' = 'parquet',\n    'file.compression' = 'zstd',\n    'snapshot.time-retained' = '{{snapshot_retain_hours}} h',\n    'snapshot.num-retained.min' = '10',\n    'write-only' = '{{write_only_flag}}'\n);",
+    "title": "Apache Paimon 流批一体主键表（含 Deletion Vector 与读写分离）建表模板",
+    "topic": "湖仓一体架构",
+    "tuning_tips": "若设置 write-only = true，务必同步部署 Paimon Dedicated Compaction Flink 作业或在调度平台配置每 30 分钟一次的批量 Compaction 维护任务。",
+    "use_case": "适用于 Flink CDC 实时同步 MySQL/TiDB 核心业务表入湖，同时需要被下游 Flink 流式消费和 Doris/StarRocks/Spark 批查询的流批一体表建模。",
+    "variables": [
+      {
+        "description": "Paimon Catalog 与目标数据库名（如 paimon_ods.trade）",
+        "name": "catalog_db"
+      },
+      {
+        "description": "目标湖仓物理表名",
+        "name": "table_name"
+      },
+      {
+        "description": "业务主键字段名（必须包含分区字段构成联合主键）",
+        "name": "primary_key"
+      },
+      {
+        "description": "业务核心字段与类型定义清单",
+        "name": "business_columns"
+      },
+      {
+        "description": "单分区固定分桶数（按单分区日增量 / 500MB 估算，如 8 或 16）",
+        "name": "bucket_num"
+      },
+      {
+        "description": "Changelog 生成模式（无下游流消费选 none，需实时下游选 lookup）",
+        "name": "changelog_mode"
+      },
+      {
+        "description": "快照保留时长小时数（推荐 12~24，防对象存储元数据膨胀）",
+        "name": "snapshot_retain_hours"
+      },
+      {
+        "description": "高频大表开启独立 Compaction 时设为 true，中小表设为 false",
+        "name": "write_only_flag"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W48"
+  },
+  {
+    "anti_pattern": "把低基数状态字段作为分桶键导致 80% 数据落入少数 Tablet，或单分区硬写 256 个分桶产生海量几 MB 的碎 Tablet 拖垮 FE 元数据。",
+    "date": "2026-11-26",
+    "evidence_quote": "利用 Unique Merge-on-Write 主键模型配合合理的前缀排序键、高基数均匀分桶与异步物化视图，可在亿级明细表上实现亚秒级高并发多维分析。",
+    "id": "p-bd-doris-mow-mv-l1",
+    "level": "L2",
+    "lifecycle": "active",
+    "plain_summary": "Doris/StarRocks 写时合并主键表（MoW）搭配分区异步物化视图建表模板，兼顾实时状态更新与看板亚秒查询。",
+    "role": "OLAP 与实时分析研发工程师",
+    "source_title": "Apache Doris 官方文档：Unique Key Table（Merge-on-Write 主键更新模型）",
+    "source_url": "https://doris.apache.org/docs/3.x/table-design/data-model/unique/",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）",
+      "Flink 状态、Checkpoint 与反压"
+    ],
+    "template": "-- Doris Unique MoW 主键明细表（按日动态分区 + 均匀分桶）\nCREATE TABLE {{db_name}}.{{table_name}} (\n    dt DATE NOT NULL,\n    {{filter_key_1}} BIGINT NOT NULL,\n    {{primary_key}} BIGINT NOT NULL,\n    {{metric_columns}},\n    INDEX idx_inv_{{inverted_col}} ({{inverted_col}}) USING INVERTED\n)\nUNIQUE KEY(dt, {{filter_key_1}}, {{primary_key}})\nPARTITION BY RANGE(dt) ()\nDISTRIBUTED BY HASH({{primary_key}}) BUCKETS {{bucket_count}}\nPROPERTIES (\n    \"enable_unique_key_merge_on_write\" = \"true\",\n    \"replication_num\" = \"3\",\n    \"dynamic_partition.enable\" = \"true\",\n    \"dynamic_partition.time_unit\" = \"DAY\",\n    \"dynamic_partition.start\" = \"-{{retain_days}}\",\n    \"dynamic_partition.end\" = \"3\",\n    \"dynamic_partition.prefix\" = \"p\",\n    \"dynamic_partition.buckets\" = \"{{bucket_count}}\"\n);",
+    "title": "Apache Doris / StarRocks 主键更新表（MoW）与分区异步物化视图建表模板",
+    "topic": "OLAP 引擎与查询加速",
+    "tuning_tips": "查询若以固定维度汇总为主，在该明细表之上叠加 BUILD IMMEDIATE REFRESH AUTO ON SCHEDULE 异步物化视图，BI 无需改 SQL 即可透明改写命中预聚合。",
+    "use_case": "适用于电商订单、外卖履约、金融交易等既有 Flink 实时状态更新、又要求运营看板高并发亚秒级响应的 OLAP 核心表建模。",
+    "variables": [
+      {
+        "description": "目标 Doris 数据库名",
+        "name": "db_name"
+      },
+      {
+        "description": "目标明细表名",
+        "name": "table_name"
+      },
+      {
+        "description": "高频等值过滤维度列（置于前缀索引靠前位置，如 store_id）",
+        "name": "filter_key_1"
+      },
+      {
+        "description": "高基数唯一主键（用于均匀哈希分桶与实时覆盖更新）",
+        "name": "primary_key"
+      },
+      {
+        "description": "需要汇总的金额/数量等指标列及属性列清单",
+        "name": "metric_columns"
+      },
+      {
+        "description": "非前缀高频等值或模糊过滤列名（建立倒排索引加速）",
+        "name": "inverted_col"
+      },
+      {
+        "description": "单分区 Bucket 数（保证单 Tablet 约 1~5GB，如 16 或 32）",
+        "name": "bucket_count"
+      },
+      {
+        "description": "动态分区自动保留的历史天数（如 90 或 180）",
+        "name": "retain_days"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W48"
+  },
+  {
+    "anti_pattern": "仅凭脚本查出 90 天没被查询的表就直接执行 DROP TABLE PURGE，结果误删了半年才跑一次的财报/监管合规底表造成严重事故。",
+    "date": "2026-11-27",
+    "evidence_quote": "大数据存储降本必须依托元数据访问审计识别长尾冷表，采用「冻结通知 → 移入回收站隔离观察 → 最终释放」三阶段机制，兼顾降本力度与数据零误删。",
+    "id": "p-bd-finops-audit-l1",
+    "level": "L3",
+    "lifecycle": "active",
+    "plain_summary": "存储降本三阶段治理模板：先盘点低频僵尸表通知认领，再冻结移冷归档，确认无回滚风险后才安全下线。",
+    "role": "大数据平台架构与 FinOps 治理专家",
+    "source_title": "美团技术团队：研发团队资源成本优化实践",
+    "source_url": "https://tech.meituan.com/2019/02/21/rd-team-resource-cost-optimization-practice.html",
+    "sub_tags": [
+      "大数据 FinOps 与降本增效",
+      "Spark 离线调优与防倾斜",
+      "Flink 状态、Checkpoint 与反压"
+    ],
+    "template": "# 大数据存储 FinOps 治理与僵尸表下线清单（目标业务域：{{business_domain}}）\n1. 【候选识别规则】：扫描元数据审计日志，筛选同时满足 最近 {{unused_days}} 天无 SELECT 读取 + 无下游有效调度血缘 + 占用存储 >= {{min_size_gb}} GB 的物理表。\n2. 【账单推送与分级豁免】：按 Owner 推送明细账单（含月均存储费用与副本折算），财务/合规审计表须提交审批单加入永久白名单。\n3. 【阶段一：逻辑只读冻结（第 1~7 天）】：撤销非 Owner 写权限并暂停上游无价值生产调度，观察业务群是否有申诉。\n4. 【阶段二：迁入低频归档/回收站（第 8~{{grace_days}} 天）】：将表重命名移入 trash_archive 库并转存低频归档层（成本直降 70%），若误判可 10 分钟内无损恢复。\n5. 【阶段三：彻底物理清理】：观察期满零回滚诉求后自动 Purge 释放对象存储/HDFS 空间，并记录审计日志。",
+    "title": "大数据平台存储 FinOps 僵尸表巡检与安全三阶段下线治理模板",
+    "topic": "大数据平台架构与成本",
+    "tuning_tips": "先治理 Top 100 大表往往就能释放 40%~60% 冗余空间；同步在建表门禁强制临时表/测试库 tmp_* 默认挂 7~14 天生命周期 TTL，防止一边清一边涨。",
+    "use_case": "适用于企业 Hive/Iceberg/OSS 存储年增速失控时，面向各业务线自动化推进僵尸表清理、冷热分层与默认 TTL 收敛的标准治理 SOP。",
+    "variables": [
+      {
+        "description": "本次存储治理覆盖的业务线或集群名称",
+        "name": "business_domain"
+      },
+      {
+        "description": "判定僵尸表的连续未访问天数阈值（常规建议 90 天）",
+        "name": "unused_days"
+      },
+      {
+        "description": "优先纳入治理的单表最小存储门槛 GB（如 50 或 100）",
+        "name": "min_size_gb"
+      },
+      {
+        "description": "回收站/低频归档保留观察天数（常规建议 30 天）",
+        "name": "grace_days"
+      }
+    ],
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W48"
+  },
+  {
+    "anti_pattern": "把环比波动率这类受节假日/大促影响的统计规则配成强阻断（BLOCK），导致双十一零点流量暴涨反而把自家核心看板强行拦停。",
+    "date": "2026-11-29",
+    "evidence_quote": "在核心 DWD/DWS 产出后嵌入主键唯一性、空值率、值域枚举与跨层总账核对的强阻断规则，可将静默数据错误拦截在下游报表发布之前。",
+    "id": "p-bd-gov-dqc-rules-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "plain_summary": "核心数仓 P0/P1 任务质量卡点配置模板，区分主键重复等强阻断规则与环比波动等弱告警规则，拦住脏数扩散。",
+    "role": "数据治理与数据质量架构师",
+    "source_title": "美团技术团队：美团酒旅数据治理实践",
+    "source_url": "https://tech.meituan.com/2021/04/15/Data-Governance-in-meituan-jiulv.html",
+    "sub_tags": [
+      "数据血缘、质量与 DQC"
+    ],
+    "template": "# DQC 数据质量卡点规则集（资产表：{{asset_table}} | 保障等级：{{sla_tier}}）\nrules:\n  - name: primary_key_uniqueness\n    level: BLOCK\n    check: \"COUNT(1) - COUNT(DISTINCT {{pk_col}}) == 0\"\n  - name: core_metric_null_rate\n    level: BLOCK\n    check: \"SUM(CASE WHEN {{metric_col}} IS NULL THEN 1 ELSE 0 END) / COUNT(1) <= {{max_null_rate}}\"\n  - name: enum_domain_guard\n    level: BLOCK\n    check: \"COUNT(CASE WHEN {{enum_col}} NOT IN ({{valid_enums}}) THEN 1 END) == 0\"\n  - name: cross_layer_reconciliation\n    level: BLOCK\n    check: \"ABS(SUM({{metric_col}}) - {{upstream_ref_sum}}) / GREATEST({{upstream_ref_sum}}, 1) <= 0.001\"\n  - name: wow_row_count_fluctuation\n    level: WARN\n    check: \"ABS(today_rows - last_week_rows) / last_week_rows <= {{fluctuation_pct}}\"",
+    "title": "核心数仓 P0/P1 链路 DQC 强弱阻断稽核规则配置模板",
+    "topic": "数据治理与资产安全",
+    "tuning_tips": "强阻断只给确定性不变量（主键唯一、枚举合法、跨层总账对齐、分区非空）；趋势波动类规则走 WARN 告警并结合大促日历动态放宽阈值。",
+    "use_case": "适用于交易、财务、流量核心数仓任务完成后的自动质量卡点配置，防止上游枚举变更或关联膨胀导致脏数据扩散至高管经营看板。",
+    "variables": [
+      {
+        "description": "挂载 DQC 卡点的核心数仓表名",
+        "name": "asset_table"
+      },
+      {
+        "description": "资产保障等级（P0 核心财务交易 / P1 经营日报）",
+        "name": "sla_tier"
+      },
+      {
+        "description": "业务主键字段名",
+        "name": "pk_col"
+      },
+      {
+        "description": "核心金额或度量指标字段名",
+        "name": "metric_col"
+      },
+      {
+        "description": "允许的空值率红线（核心字段建议 0.001）",
+        "name": "max_null_rate"
+      },
+      {
+        "description": "关键过滤维度或状态枚举字段名",
+        "name": "enum_col"
+      },
+      {
+        "description": "合法枚举值白名单（如 'WX_PAY','ALIPAY','CARD'）",
+        "name": "valid_enums"
+      },
+      {
+        "description": "上游 ODS/源库同日对账总金额基准值",
+        "name": "upstream_ref_sum"
+      },
+      {
+        "description": "周同比行数正常波动容忍比例（如 0.25）",
+        "name": "fluctuation_pct"
+      }
+    ],
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W48"
+  },
+  {
+    "anti_pattern": "不看瓶颈算子和 Sink 负载，直接反复重启 Flink 作业并盲目翻倍并行度，导致下游数据库/Doris 连接数瞬间打爆、雪崩面扩大。",
+    "date": "2026-11-30",
+    "evidence_quote": "应急排障需严格按「锁定根因算子 → 判别外部 IO/倾斜/GC/磁盘 → 应急降级止血 → 根治复盘」顺序执行，避免盲目重启引发二次积压雪崩。",
+    "id": "p-bd-flink-backpressure-runbook-l3",
+    "level": "L3",
+    "lifecycle": "active",
+    "plain_summary": "Flink 突发积压与快照超时 10 分钟排障手册，按指标定位瓶颈算子、先止血保活再根治的标准化值班清单。",
+    "role": "大数据平台 SRE 与实时计算值班工程师",
+    "source_title": "Apache Flink 官方博客：How to identify the source of backpressure?（反压定位与状态调优）",
+    "source_url": "https://flink.apache.org/2021/07/07/how-to-identify-the-source-of-backpressure/",
+    "sub_tags": [
+      "Flink 状态、Checkpoint 与反压",
+      "实时数仓与维表关联"
+    ],
+    "template": "# Flink 反压与 CP 超时应急排查 Runbook（作业：{{job_name}} | 告警集群：{{cluster_name}}）\n1. 【1 分钟锁定真凶算子】：打开 Web UI → BackPressure 视图，自下游向上游定位首个 Backpressured < 20% 且 Busy >= 85% 的瓶颈算子 {{suspect_operator}}。\n2. 【3 分钟判定四类根因】：\n   - 查 Subtasks 数据量极差：若个别 Subtask Records 远超均值 → Key 倾斜；\n   - 查 Flame Graph（火焰图）：若栈顶停留在 JDBC/Redis/HBase Socket Read → 维表/Sink 外部存储打满；\n   - 查 RocksDB Metrics 与节点 iostat：若 await > 20ms 或 Write Stall → 本地盘 IO 瓶颈或状态膨胀；\n   - 查 JVM GC 日志：若 Full GC 频繁停顿 → 堆内存不足或大对象积压。\n3. 【5 分钟应急止血】：\n   - 若外部维表抖动：先临时放大本地缓存 TTL 或降级非核心维表字段；\n   - 若 Barrier 过不去导致 CP 连续超时：从最近 Savepoint 启用 unaligned.enabled=true 拉起，保住吞吐与消费进度；\n   - 若上游流量突增且无倾斜：按 {{scale_factor}} 倍平滑扩容并行度并匹配 Kafka 分区数。\n4. 【事后根治】：补齐 Async I/O、MiniBatch + 两阶段聚合、State TTL 与 Sink 批量写入压测。",
+    "title": "Flink 线上反压与 Checkpoint 超时 10 分钟应急排查 Runbook",
+    "topic": "Flink 实时计算与流批一体",
+    "tuning_tips": "平时务必提前在监控大盘配置 busyTimeMsPerSecond、checkpointAlignmentTime、rocksdb.estimate-live-data-size 与 Kafka Consumer Lag 联动告警。",
+    "use_case": "适用于 Flink 作业线上突然出现 Kafka Lag 持续上涨、TaskManager 反压标红或 Checkpoint 连续失败时的值班标准化排障流程。",
+    "variables": [
+      {
+        "description": "发生反压告警的 Flink 实时作业名",
+        "name": "job_name"
+      },
+      {
+        "description": "所属 Flink on YARN / K8s 生产集群名",
+        "name": "cluster_name"
+      },
+      {
+        "description": "Web UI 定位到的高 Busy 瓶颈算子名称",
+        "name": "suspect_operator"
+      },
+      {
+        "description": "应急平滑扩容的并行度倍数（如 1.5 或 2）",
+        "name": "scale_factor"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "anti_pattern": "接入 Celeborn 后仍保留 spark.dynamicAllocation.shuffleTracking.enabled=true，导致空闲 Executor 因跟踪旧 Shuffle 标志无法及时释放回收。",
+    "date": "2026-12-01",
+    "evidence_quote": "配置 Celeborn ShuffleManager、两副本推送、Partition Split 与合理推送缓冲区，可在 K8s 弹性环境下彻底消除 FetchFailed 与本地盘瓶颈。",
+    "id": "p-bd-spark-celeborn-rss-l3",
+    "level": "L2",
+    "lifecycle": "active",
+    "plain_summary": "Spark on K8s 接入 Apache Celeborn 远程 Shuffle 的核心参数模板，帮大宽表作业摆脱本地盘打满和重算故障。",
+    "role": "大数据平台与离线计算架构师",
+    "source_title": "Apache Celeborn 官方文档：Remote Shuffle Service 与存算分离云原生架构",
+    "source_url": "https://celeborn.apache.org/docs/latest/",
+    "sub_tags": [
+      "Spark 离线调优与防倾斜",
+      "存算分离与云原生调度"
+    ],
+    "template": "# Spark + Apache Celeborn 生产级配置模板（应用：{{app_name}}）\nspark.shuffle.manager=org.apache.spark.shuffle.celeborn.SparkShuffleManager\nspark.serializer=org.apache.spark.serializer.KryoSerializer\nspark.celeborn.master.endpoints={{celeborn_masters}}\nspark.celeborn.client.push.replicate.enabled={{enable_replicate}}\nspark.celeborn.client.push.buffer.max.size={{push_buffer_kb}}k\nspark.celeborn.client.shuffle.partitionSplit.threshold={{split_threshold_mb}}m\nspark.celeborn.client.shuffle.compression.codec=zstd\n# 配合 Spark 3.x AQE 与无状态动态伸缩\nspark.sql.adaptive.enabled=true\nspark.sql.adaptive.skewJoin.enabled=true\nspark.dynamicAllocation.enabled=true\nspark.dynamicAllocation.shuffleTracking.enabled=false\nspark.dynamicAllocation.minExecutors={{min_executors}}\nspark.dynamicAllocation.maxExecutors={{max_executors}}",
+    "title": "Spark on K8s + Apache Celeborn Remote Shuffle 生产级配置模板",
+    "topic": "离线数仓建模与调优",
+    "tuning_tips": "极小作业（Shuffle < 10GB）可在网关层按规则路由走本地 Shuffle；大作业务必开启 zstd 压缩与 replicate=true，单机 Worker 故障零 Stage 重算。",
+    "use_case": "适用于 TB 级以上 Spark SQL 离线大宽表 Join/GroupBy 作业接入 Apache Celeborn Remote Shuffle Service，支撑无状态弹性计算节点。",
+    "variables": [
+      {
+        "description": "Spark 离线作业名称（如 dws_trade_order_daily）",
+        "name": "app_name"
+      },
+      {
+        "description": "Celeborn Master HA 地址列表（如 m1:9097,m2:9097,m3:9097）",
+        "name": "celeborn_masters"
+      },
+      {
+        "description": "是否开启两副本防单点重算（核心作业推荐 true）",
+        "name": "enable_replicate"
+      },
+      {
+        "description": "Mapper 推送缓冲区大小 KB（默认 64，高并发可设 64~128）",
+        "name": "push_buffer_kb"
+      },
+      {
+        "description": "单 Partition 自动分裂阈值 MB（推荐 512~1024）",
+        "name": "split_threshold_mb"
+      },
+      {
+        "description": "动态伸缩最小 Executor 数（如 10）",
+        "name": "min_executors"
+      },
+      {
+        "description": "动态伸缩最大 Executor 数（如 200）",
+        "name": "max_executors"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "anti_pattern": "未配置 lookup.cache 或把 max-rows 设得过大撑爆 TaskManager 堆内存，或者在未开启 async 的情况下直接同步穿透打爆在线 MySQL。",
+    "date": "2026-12-01",
+    "evidence_quote": "在 Flink SQL 中为外部维表配置 PARTIAL 缓存、过期时间、空闲分区超时与 Async 并发参数，可大幅降低外部数据库 QPS 压力并消除实时反压。",
+    "id": "p-bd-flink-cdc-lookup-sql-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "plain_summary": "Flink SQL 消费实时流并异步关联外部维表打宽的标准模板，配好部分缓存与过期时间防打垮线上业务库。",
+    "role": "实时数仓开发工程师",
+    "source_title": "Apache Flink SQL 官方文档：Joins（Lookup Join 与 Async I/O 缓存调优）",
+    "source_url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/sql/reference/queries/joins/#lookup-join",
+    "sub_tags": [
+      "实时数仓与维表关联",
+      "Flink 状态、Checkpoint 与反压"
+    ],
+    "template": "-- Flink SQL 实时维表关联与防反压基线配置\nSET 'pipeline.name' = '{{job_name}}';\nSET 'table.exec.source.idle-timeout' = '{{idle_timeout_sec}} s';\nSET 'table.exec.state.ttl' = '{{state_ttl_hours}} h';\nSET 'table.exec.async-lookup.buffer-capacity' = '{{async_capacity}}';\nSET 'table.exec.async-lookup.timeout' = '30 s';\n\n-- 1. 维表定义（开启 Async + Partial LRU 本地缓存 + 空值防穿透）\nCREATE TABLE {{dim_table}} (\n    {{dim_key}} BIGINT,\n    {{dim_cols}},\n    PRIMARY KEY ({{dim_key}}) NOT ENFORCED\n) WITH (\n    'connector' = 'jdbc',\n    'url' = '{{jdbc_url}}',\n    'table-name' = '{{physical_dim_table}}',\n    'lookup.cache' = 'PARTIAL',\n    'lookup.partial-cache.max-rows' = '{{cache_max_rows}}',\n    'lookup.partial-cache.expire-after-write' = '{{cache_ttl_min}} min',\n    'lookup.partial-cache.cache-missing-key' = 'true'\n);\n\n-- 2. 流表与维表关联（显式声明 LOOKUP Async + 重试策略）\nINSERT INTO {{sink_table}}\nSELECT /*+ LOOKUP('table'='d', 'async'='true', 'output-mode'='allow_unordered', 'retry-predicate'='lookup_miss', 'retry-strategy'='fixed_delay', 'fixed-delay'='1s', 'max-attempts'='3') */\n    s.*, d.{{dim_cols}}\nFROM {{source_stream}} AS s\nLEFT JOIN {{dim_table}} FOR SYSTEM_TIME AS OF s.proc_time AS d\nON s.{{dim_key}} = d.{{dim_key}};",
+    "title": "Flink SQL CDC 实时入流 + 维表 Async Partial Cache Lookup Join 模板",
+    "topic": "Flink 实时计算与流批一体",
+    "tuning_tips": "若维表延迟晚于事实流（如新商户刚注册即下单），务必配置 retry-predicate='lookup_miss' 做短时延迟重试；高并发场景优先把维表同步到 Redis/HBase/Paimon Lookup 表。",
+    "use_case": "适用于 Flink SQL 消费 Kafka/CDC 订单事件流并高吞吐关联外部维表打宽写入下游实时数仓或 OLAP 的标准模板。",
+    "variables": [
+      {
+        "description": "Flink 实时作业名称",
+        "name": "job_name"
+      },
+      {
+        "description": "Kafka 空闲分区 Watermark 跳过秒数（推荐 30）",
+        "name": "idle_timeout_sec"
+      },
+      {
+        "description": "作业状态 TTL 小时数（如 24）",
+        "name": "state_ttl_hours"
+      },
+      {
+        "description": "单并行度异步请求并发上限（推荐 100~200）",
+        "name": "async_capacity"
+      },
+      {
+        "description": "Flink 维表逻辑表名（如 dim_merchant）",
+        "name": "dim_table"
+      },
+      {
+        "description": "维表关联主键字段（如 merchant_id）",
+        "name": "dim_key"
+      },
+      {
+        "description": "需关联补齐的维表属性列（如 merchant_name, city_id）",
+        "name": "dim_cols"
+      },
+      {
+        "description": "只读库或 KV 代理连接串（严禁直连核心交易主库）",
+        "name": "jdbc_url"
+      },
+      {
+        "description": "底层物理维表名称",
+        "name": "physical_dim_table"
+      },
+      {
+        "description": "单 Subtask LRU 缓存最大行数（如 200000）",
+        "name": "cache_max_rows"
+      },
+      {
+        "description": "缓存写入后过期分钟数（如 10）",
+        "name": "cache_ttl_min"
+      },
+      {
+        "description": "上游事件流逻辑表名",
+        "name": "source_stream"
+      },
+      {
+        "description": "下游实时宽表 Sink 逻辑表名",
+        "name": "sink_table"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "anti_pattern": "将 remove_orphan_files 的 older_than 设成 1 小时以内，极易误删正在运行尚未 Commit 的长耗时 Spark/Flink 作业临时数据文件，导致表损坏。",
+    "date": "2026-12-01",
+    "evidence_quote": "生产湖仓表必须配套定时异步 Compaction、Snapshot 过期淘汰与 Orphan Files 清理作业，否则对象存储元数据与冷文件成本将持续失控。",
+    "id": "p-bd-lakehouse-maintenance-l2",
+    "level": "L3",
+    "lifecycle": "active",
+    "plain_summary": "Paimon/Iceberg 湖仓每日例行维护脚本模板，一键覆盖快照过期清理、孤儿文件回收与低峰期独立 Compaction。",
+    "role": "湖仓平台运维与数据架构师",
+    "source_title": "Apache Paimon 官方文档：Dedicated Compaction（读写分离压缩与 Deletion Vector 调优）",
+    "source_url": "https://paimon.apache.org/docs/master/maintenance/dedicated-compaction/",
+    "sub_tags": [
+      "湖仓一体（Paimon / Iceberg / Hudi）"
+    ],
+    "template": "# 1. 启动 Apache Paimon 独立异步 Compaction 作业（读写分离）\nflink run -d -p {{compaction_parallelism}} \\\n  /opt/flink/lib/paimon-flink-action.jar compact \\\n  --warehouse {{warehouse_uri}} \\\n  --database {{database_name}} \\\n  --table {{table_name}} \\\n  --partition \"dt={{target_dt}}\" \\\n  --table_conf compaction.max.file-num=50\n\n# 2. 定期清理过期 Snapshot 与孤儿文件（防止对象存储成本暴涨）\nflink run /opt/flink/lib/paimon-flink-action.jar expire_snapshots \\\n  --warehouse {{warehouse_uri}} \\\n  --database {{database_name}} \\\n  --table {{table_name}} \\\n  --retain_max {{retain_max_snapshots}} \\\n  --older_than \"{{retain_hours}} h\"\n\nflink run /opt/flink/lib/paimon-flink-action.jar remove_orphan_files \\\n  --warehouse {{warehouse_uri}} \\\n  --database {{database_name}} \\\n  --table {{table_name}} \\\n  --older_than \"{{orphan_safe_hours}} h\"",
+    "title": "Apache Paimon / Iceberg 湖仓快照过期、孤儿文件清理与独立 Compaction 运维脚本模板",
+    "topic": "湖仓一体架构",
+    "tuning_tips": "孤儿文件清理安全窗口务必大于集群最长单任务耗时（通常 >= 24 小时），且先以 --dry_run 模式核对待删文件清单后再正式执行。",
+    "use_case": "适用于生产级 Paimon / Iceberg 湖仓日常自动化表维护（建议接入 Airflow / DolphinScheduler 每日低峰定时巡检执行）。",
+    "variables": [
+      {
+        "description": "独立 Compaction 作业并发度（按 Bucket 数与吞吐设 4~32）",
+        "name": "compaction_parallelism"
+      },
+      {
+        "description": "对象存储或 HDFS 湖仓根路径（如 oss://bucket/paimon_wh）",
+        "name": "warehouse_uri"
+      },
+      {
+        "description": "目标库名",
+        "name": "database_name"
+      },
+      {
+        "description": "目标湖仓表名（可用正则匹配批量维护）",
+        "name": "table_name"
+      },
+      {
+        "description": "重点压缩的目标热分区日期（YYYY-MM-DD）",
+        "name": "target_dt"
+      },
+      {
+        "description": "最大保留快照数量上限（如 50）",
+        "name": "retain_max_snapshots"
+      },
+      {
+        "description": "快照保留时间小时数（如 24 或 72）",
+        "name": "retain_hours"
+      },
+      {
+        "description": "孤儿文件安全清理延迟小时数（必须 > 最长运行任务耗时，推荐 >= 24）",
+        "name": "orphan_safe_hours"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "anti_pattern": "把高基数非连续哈希整数直接塞入 Bitmap，或者在低基数枚举列（如只有 2 个值的 gender）上单列 HASH 分桶导致严重数据倾斜。",
+    "date": "2026-12-01",
+    "evidence_quote": "利用 Aggregate Key + RoaringBitmap 预聚合高基数用户位图，并配合 Colocate Group 将高频关联大表同机分桶，可消除网络 Shuffle 实现亿级用户亚秒级精准 UV 与留存分析。",
+    "id": "p-bd-olap-colocate-bitmap-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "plain_summary": "Doris/StarRocks 本地 Colocate Join 叠加 RoaringBitmap 精准去重建模模板，专治千万日活大屏多维 UV 卡顿。",
+    "role": "OLAP 数据研发与性能调优工程师",
+    "source_title": "Apache Doris 官方文档：BITMAP（RoaringBitmap 精准去重与人群圈选）",
+    "source_url": "https://doris.apache.org/docs/3.x/sql-manual/basic-element/sql-data-types/aggregate/BITMAP/",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "template": "-- Doris / StarRocks 精准 UV 聚合表（含前缀索引排序 + Colocate Group）\nCREATE TABLE {{db_name}}.{{table_name}} (\n    dt DATE NOT NULL COMMENT '业务日期（分区列）',\n    {{dim_col_1}} VARCHAR(32) NOT NULL COMMENT '高频等值筛选维度1（置首位建前缀索引）',\n    {{dim_col_2}} VARCHAR(64) NOT NULL COMMENT '高频等值筛选维度2',\n    pv BIGINT SUM DEFAULT '0' COMMENT '累计曝光/访问次数',\n    uv_bitmap BITMAP BITMAP_UNION COMMENT '全局整型编码用户 RoaringBitmap'\n)\nAGGREGATE KEY(dt, {{dim_col_1}}, {{dim_col_2}})\nPARTITION BY RANGE(dt) ()\nDISTRIBUTED BY HASH({{dim_col_1}}, {{dim_col_2}}) BUCKETS {{bucket_count}}\nPROPERTIES (\n    \"colocate_with\" = \"{{colocate_group}}\",\n    \"dynamic_partition.enable\" = \"true\",\n    \"dynamic_partition.time_unit\" = \"DAY\",\n    \"dynamic_partition.start\" = \"-{{retain_days}}\",\n    \"dynamic_partition.end\" = \"3\",\n    \"dynamic_partition.prefix\" = \"p\",\n    \"dynamic_partition.buckets\" = \"{{bucket_count}}\",\n    \"compression\" = \"ZSTD\",\n    \"replication_num\" = \"{{replication_num}}\"\n);\n\n-- 秒级跨天任意维度精准去重 UV 与次日留存查询示例\nSELECT\n    {{dim_col_1}},\n    SUM(pv) AS total_pv,\n    BITMAP_UNION_COUNT(uv_bitmap) AS exact_uv\nFROM {{db_name}}.{{table_name}}\nWHERE dt BETWEEN '{{start_dt}}' AND '{{end_dt}}'\nGROUP BY {{dim_col_1}};",
+    "title": "Doris / StarRocks Colocate Join + RoaringBitmap 精准 UV 聚合建表模板",
+    "topic": "OLAP 引擎与查询加速",
+    "tuning_tips": "配合动态分区自动建未来 3 天分区并过期历史分区；若两张大表需要频繁本地关联，确保两表的 colocate_with 组名、分桶列类型、分桶数和副本数完全一致。",
+    "use_case": "适用于电商/内容平台大盘增长看板，需要秒级响应任意时间段 + 多维筛选的精准 UV 去重、次日/7日留存率与大表本地关联。",
+    "variables": [
+      {
+        "description": "OLAP 数据库名（如 ads_growth）",
+        "name": "db_name"
+      },
+      {
+        "description": "精准 UV 聚合表名（如 ads_user_uv_bitmap_d）",
+        "name": "table_name"
+      },
+      {
+        "description": "第一高频等值过滤维度列（如 city_code）",
+        "name": "dim_col_1"
+      },
+      {
+        "description": "第二高频等值过滤维度列（如 channel_id）",
+        "name": "dim_col_2"
+      },
+      {
+        "description": "分桶数量（按单日压缩体积 / 2GB 估算，保证单 Tablet 1~10GB）",
+        "name": "bucket_count"
+      },
+      {
+        "description": "本地关联分组标识（同组表须保持相同分桶列类型与分桶数）",
+        "name": "colocate_group"
+      },
+      {
+        "description": "动态分区历史保留天数（如 180）",
+        "name": "retain_days"
+      },
+      {
+        "description": "副本数（生产高可用通常为 3，存算分离可为 1）",
+        "name": "replication_num"
+      },
+      {
+        "description": "查询起始日期（YYYY-MM-DD）",
+        "name": "start_dt"
+      },
+      {
+        "description": "查询结束日期（YYYY-MM-DD）",
+        "name": "end_dt"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "anti_pattern": "为了赶在 08:30 前让任务变绿，未经核对直接跳过 DQC 强阻断规则放行脏数据给高管看，引发比迟到更严重的决策事故。",
+    "date": "2026-12-01",
+    "evidence_quote": "标准化早报 SLA 破线应急 Runbook 帮助值班人员在 15 分钟内完成阻塞节点定位、资源抢占扩容、倾斜止血与业务降级同步，把早报延期风险压到最低。",
+    "id": "p-bd-platform-sla-runbook-l2",
+    "level": "L3",
+    "lifecycle": "active",
+    "plain_summary": "凌晨早报基线破线预警 15 分钟应急止血手册，按关键路径快速查堵点、调高优先级或临时降级保住高管看板。",
+    "role": "大数据平台值班 SRE / 数据研发负责人",
+    "source_title": "美团技术团队：业务数据治理体系化思考与实践",
+    "source_url": "https://tech.meituan.com/2022/05/12/Business-Data-Governance.html",
+    "sub_tags": [
+      "集群高可用、多活与灾备"
+    ],
+    "template": "# P0 基线早报破线应急 Runbook（基线：{{baseline_name}} | 截止：{{sla_deadline}}）\n\n## 第 1 阶段：0~3 分钟 — 锁定关键路径阻塞点\n1. 打开调度系统「基线 {{baseline_name}}」关键路径图，定位当前 `RUNNING` 或 `WAIT_RESOURCE` 状态的最上游瓶颈节点 `{{bottleneck_task}}`。\n2. 区分故障类型：\n   - 排队中（Pending/Accepted）→ 转第 2 阶段「资源抢占」；\n   - 运行长尾（99% 完成卡最后 1 个 Task）→ 转第 3 阶段「倾斜应急」；\n   - DQC 强阻断/报错 → 立刻核对上游数据异常，严禁盲目跳过强阻断！\n\n## 第 2 阶段：3~8 分钟 — 高优队列扩容与低优作业降级\n1. 检查 YARN/K8s 队列 `{{p0_queue}}` 使用率，临时压低非核心 Ad-hoc / 历史回刷队列配额或暂停 P2/P3 任务释放算力。\n2. 将瓶颈节点 `{{bottleneck_task}}` 切入应急高配参数模板（`spark.dynamicAllocation.maxExecutors={{emergency_executors}}`）。\n\n## 第 3 阶段：8~12 分钟 — 倾斜/小文件快速止血\n1. 查看 Spark UI 最慢 Stage 的 Max Shuffle Read vs Median，确认倾斜后临时注入：\n   `SET spark.sql.adaptive.skewJoin.enabled=true; SET spark.sql.adaptive.skewJoin.skewedPartitionFactor=3;`\n2. 若因上游表突增海量小文件导致 Listing 缓慢，调大 `spark.sql.files.openCostInBytes=134217728` 合并小分片读取。\n\n## 第 4 阶段：12~15 分钟 — 业务透明同步与复盘留档\n1. 若最新预测完成时间仍晚于 `{{sla_deadline}}`，提前 30 分钟在业务群 `{{biz_group}}` 同步影响范围与预计产出 ETA，开启看板昨日数据兜底提示。\n2. 白天复盘必须补充监控指标或改写 SQL，禁止同节点连续两天破线。",
+    "title": "核心数仓早报 SLA 破线预警 15 分钟应急止血 Runbook",
+    "topic": "大数据平台架构与成本",
+    "tuning_tips": "建议将第 1 阶段的阻塞点识别和第 2 阶段的队列水位查询做成一键自动化诊断机器人命令，缩短人工登录多套系统的切换时间。",
+    "use_case": "适用于凌晨收到 P0 基线破线预测告警（距离 {{sla_deadline}} 不足 2 小时）时，值班研发快速定位阻塞点并执行止血动作的标准操作手册。",
+    "variables": [
+      {
+        "description": "受影响的 P0 基线名称（如 核心经营早报基线）",
+        "name": "baseline_name"
+      },
+      {
+        "description": "业务 SLA 承诺产出截止时间（如 08:30）",
+        "name": "sla_deadline"
+      },
+      {
+        "description": "关键路径当前阻塞的任务节点 ID/名称",
+        "name": "bottleneck_task"
+      },
+      {
+        "description": "高优保障计算队列名（如 root.prod_p0）",
+        "name": "p0_queue"
+      },
+      {
+        "description": "应急扩容 Executor 上限（如 300）",
+        "name": "emergency_executors"
+      },
+      {
+        "description": "对应业务方与数据值班通知群名称",
+        "name": "biz_group"
+      }
+    ],
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W49"
+  },
+  {
+    "anti_pattern": "对需要跨表 JOIN 的手机号/身份证列采用不可逆随机掩码，导致分析师被迫申请明文权限才能做关联分析，反而扩大了敏感数据暴露面。",
+    "date": "2026-12-01",
+    "evidence_quote": "通过声明式 JSON 策略为敏感列配置自定义掩码或哈希脱敏，并结合角色行级过滤表达式，实现一份底层湖仓表安全服务多业务角色。",
+    "id": "p-bd-gov-ranger-masking-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "plain_summary": "Apache Ranger 行级大区隔离、手机号动态脱敏与限时明文白名单策略模板，快速落地金融与大厂合规管控。",
+    "role": "数据安全与治理架构师",
+    "source_title": "Apache Ranger 官方文档：企业级细粒度权限管控与动态脱敏架构",
+    "source_url": "https://ranger.apache.org/",
+    "sub_tags": [
+      "数据安全、脱敏与合规",
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "集群高可用、多活与灾备"
+    ],
+    "template": "{\n  \"service\": \"{{ranger_service_name}}\",\n  \"policyName\": \"{{policy_name}}\",\n  \"resources\": {\n    \"database\": { \"values\": [\"{{db_name}}\"] },\n    \"table\": { \"values\": [\"{{table_name}}\"] },\n    \"column\": { \"values\": [\"{{sensitive_column}}\"] }\n  },\n  \"policyType\": 1,\n  \"dataMaskPolicyItems\": [\n    {\n      \"groups\": [\"{{analyst_group}}\"],\n      \"accesses\": [{ \"type\": \"select\", \"isAllowed\": true }],\n      \"dataMaskInfo\": {\n        \"dataMaskType\": \"{{mask_type}}\",\n        \"valueExpr\": \"{{custom_mask_expr}}\"\n      }\n    },\n    {\n      \"groups\": [\"{{compliance_whitelist_group}}\"],\n      \"accesses\": [{ \"type\": \"select\", \"isAllowed\": true }],\n      \"dataMaskInfo\": { \"dataMaskType\": \"MASK_NONE\" }\n    }\n  ],\n  \"rowFilterPolicyNote\": \"行级隔离策略：对组 {{analyst_group}} 注入 WHERE region_code = '{{allowed_region}}'\"\n}",
+    "title": "Apache Ranger 敏感数据行列级权限与动态脱敏策略配置模板",
+    "topic": "数据治理与资产安全",
+    "tuning_tips": "涉及跨表关联的敏感标识列优先采用带固定盐值的 MASK_HASH（加盐 SHA-256），既不暴露明文又完整保留精确关联与 UV 去重能力。",
+    "use_case": "适用于在 Apache Ranger / 湖仓统一权限中心快速落地核心交易表的「大区行级隔离 + 手机号/身份证列级动态脱敏 + 合规人员限时明文白名单」。",
+    "variables": [
+      {
+        "description": "Ranger 注册的引擎服务名（如 prod_hive_iceberg）",
+        "name": "ranger_service_name"
+      },
+      {
+        "description": "策略唯一名称（如 mask_dwd_user_mobile_l3）",
+        "name": "policy_name"
+      },
+      {
+        "description": "受保护的数据库名（如 dwd_trade）",
+        "name": "db_name"
+      },
+      {
+        "description": "受保护的物理表名（如 dwd_order_detail）",
+        "name": "table_name"
+      },
+      {
+        "description": "需脱敏的敏感列名（如 buyer_mobile）",
+        "name": "sensitive_column"
+      },
+      {
+        "description": "需要被强制脱敏的普通分析师用户组",
+        "name": "analyst_group"
+      },
+      {
+        "description": "脱敏模式（如 MASK_HASH 保留关联能力，或 CUSTOM 掩码）",
+        "name": "mask_type"
+      },
+      {
+        "description": "自定义脱敏表达式（如 concat(substr({col},1,3),'****',substr({col},8,4))）",
+        "name": "custom_mask_expr"
+      },
+      {
+        "description": "经审批可限时查看明文的合规审计用户组",
+        "name": "compliance_whitelist_group"
+      },
+      {
+        "description": "行级过滤允许访问的大区编码（如 EAST_CN）",
+        "name": "allowed_region"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "anti_pattern": "左右两张表的 Join Key 一个是 BIGINT 一个是 STRING，或者用 Hive 引擎写入分桶表却期望 Spark 直接免 Shuffle 关联。",
+    "date": "2026-12-01",
+    "evidence_quote": "通过一致的分桶键与分桶数建表并开启分桶合并参数，可让百亿行双大表 SortMergeJoin 完全跳过全网 Exchange Shuffle。",
+    "id": "p-bd-spark-bucket-spj-sql-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "plain_summary": "Spark 分桶表免 Shuffle 关联（含 Iceberg SPJ）建表与执行参数模板，让百亿大表天天省掉 TB 级网络传输。",
+    "role": "Spark 离线数仓性能优化工程师",
+    "source_title": "Apache Spark SQL 官方文档：Performance Tuning（分桶 Join、动态分区与小文件治理）",
+    "source_url": "https://spark.apache.org/docs/latest/sql-performance-tuning.html",
+    "sub_tags": [
+      "Spark 离线调优与防倾斜",
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "template": "-- 1. 开启 Spark Bucket Join 与倍数桶自动对齐\nSET spark.sql.sources.bucketing.enabled=true;\nSET spark.sql.sources.bucketing.autoBucketedScan.enabled=true;\nSET spark.sql.bucketing.coalesceBucketsInJoin.enabled=true;\nSET spark.sql.autoBroadcastJoinThreshold=-1;\n\n-- 2. 按高频 Join Key 建分桶表（单桶体积控制在 128MB~512MB）\nCREATE TABLE {{db_name}}.{{table_name}} (\n    {{join_key}} BIGINT,\n    {{business_columns}}\n)\nUSING parquet\nPARTITIONED BY (dt STRING)\nCLUSTERED BY ({{join_key}}) SORTED BY ({{join_key}}) INTO {{bucket_num}} BUCKETS\nTBLPROPERTIES ('parquet.compression' = 'zstd');\n\n-- 3. 验收：执行 EXPLAIN 确认 Join 两侧无 Exchange hashpartitioning 节点\nEXPLAIN FORMATTED\nSELECT /*+ MERGE(a, b) */ a.{{join_key}}, a.amt, b.level\nFROM {{db_name}}.{{table_name}} a\nJOIN {{db_name}}.{{right_bucket_table}} b\n  ON a.{{join_key}} = b.{{join_key}}\nWHERE a.dt = '{{biz_date}}' AND b.dt = '{{biz_date}}';",
+    "title": "Spark 3.x 分桶表免 Shuffle Join（Bucket Join / Iceberg SPJ）生产建表与调优模板",
+    "topic": "离线数仓建模与调优",
+    "tuning_tips": "执行 EXPLAIN FORMATTED 检查 SortMergeJoin 下方是否彻底消失了 Exchange hashpartitioning；若已迁至 Iceberg/Paimon 湖仓，优先开启 Storage-Partitioned Join（spark.sql.sources.v2.bucketing.enabled=true）。",
+    "use_case": "适用于每日高频按固定主键（如 user_id / order_id）关联的百亿行大表，通过预分桶消除 TB 级网络 Shuffle。",
+    "variables": [
+      {
+        "description": "数仓目标库名（如 dwd_trade）",
+        "name": "db_name"
+      },
+      {
+        "description": "主分桶事实表名（如 dwd_user_event_bkt）",
+        "name": "table_name"
+      },
+      {
+        "description": "高频关联主键列（左右表类型必须严格一致，如 user_id）",
+        "name": "join_key"
+      },
+      {
+        "description": "业务属性列定义",
+        "name": "business_columns"
+      },
+      {
+        "description": "分桶数量（按单日分区压缩大小 / 256MB 估算，如 128）",
+        "name": "bucket_num"
+      },
+      {
+        "description": "另一张按同键分桶的大表名（桶数需相等或成倍数）",
+        "name": "right_bucket_table"
+      },
+      {
+        "description": "业务分区日期（YYYY-MM-DD）",
+        "name": "biz_date"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "anti_pattern": "多个作业复用同一 server-id 引发 MySQL Binlog 断连风暴，或者开启 Watermark Alignment 却漏配 idle-timeout 导致夜间空闲分区卡死全组。",
+    "date": "2026-12-01",
+    "evidence_quote": "结合 Flink CDC 增量快照切片与 Watermark Alignment 分组限流，既可无锁并发同步 MySQL 大表，又能防止双流追数期间快流撑爆 RocksDB 状态。",
+    "id": "p-bd-flink-cdc-watermark-align-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "plain_summary": "MySQL 大表无锁并发 CDC 同步叠加 Watermark 对齐配置模板，防历史追数时快慢流时间漂移撑爆内存。",
+    "role": "Flink 实时数仓架构师",
+    "source_title": "Apache Flink CDC 官方文档：MySQL CDC Connector（无锁并发增量快照与 Source 复用）",
+    "source_url": "https://nightlies.apache.org/flink/flink-cdc-docs-stable/docs/connectors/flink-sources/mysql-cdc/",
+    "sub_tags": [
+      "Flink 状态、Checkpoint 与反压",
+      "实时数仓与维表关联"
+    ],
+    "template": "-- Flink CDC 无锁并发快照 + 源头 Watermark 对齐限流配置\nCREATE TABLE {{cdc_table}} (\n    {{primary_key}} BIGINT,\n    {{business_columns}},\n    event_time TIMESTAMP(3),\n    WATERMARK FOR event_time AS event_time - INTERVAL '{{max_out_of_order_sec}}' SECOND,\n    PRIMARY KEY ({{primary_key}}) NOT ENFORCED\n) WITH (\n    'connector' = 'mysql-cdc',\n    'hostname' = '{{mysql_ro_host}}',\n    'port' = '3306',\n    'username' = '{{cdc_user}}',\n    'password' = '${secret_values.cdc_pwd}',\n    'database-name' = '{{src_db}}',\n    'table-name' = '{{src_table}}',\n    'server-id' = '{{server_id_range}}',\n    'scan.incremental.snapshot.enabled' = 'true',\n    'scan.incremental.snapshot.chunk.size' = '{{chunk_size}}',\n    'scan.incremental.close-idle-reader.enabled' = 'true',\n    'scan.watermark.idle-timeout' = '30 s',\n    'scan.watermark.alignment.group' = '{{align_group}}',\n    'scan.watermark.alignment.max-drift' = '{{max_drift_min}} min',\n    'scan.watermark.alignment.update-interval' = '10 s'\n);",
+    "title": "Flink CDC 无锁并发同步 + Watermark Alignment 防追数状态爆炸配置模板",
+    "topic": "Flink 实时计算与流批一体",
+    "tuning_tips": "全量同步完成后开启 scan.incremental.close-idle-reader.enabled=true 及时释放多余并行 Reader 连接，避免长期空占 MySQL 连接槽。",
+    "use_case": "适用于 Flink SQL 接入核心 MySQL 大表 CDC 同步，并在多流关联或重启追数时限制快流事件时间漂移的稳态模板。",
+    "variables": [
+      {
+        "description": "Flink 逻辑源表名（如 ods_mysql_orders_cdc）",
+        "name": "cdc_table"
+      },
+      {
+        "description": "源表主键字段（如 order_id）",
+        "name": "primary_key"
+      },
+      {
+        "description": "同步的业务字段清单",
+        "name": "business_columns"
+      },
+      {
+        "description": "有界乱序容忍秒数（如 10）",
+        "name": "max_out_of_order_sec"
+      },
+      {
+        "description": "只读从库或专享备库域名（严禁直连交易主库）",
+        "name": "mysql_ro_host"
+      },
+      {
+        "description": "具备 REPLICATION SLAVE/CLIENT 最小权限的账号",
+        "name": "cdc_user"
+      },
+      {
+        "description": "MySQL 源库名",
+        "name": "src_db"
+      },
+      {
+        "description": "MySQL 源表名（支持正则多表复用连接）",
+        "name": "src_table"
+      },
+      {
+        "description": "唯一 server-id 区间（宽度须 >= 并发度，如 5401-5416）",
+        "name": "server_id_range"
+      },
+      {
+        "description": "全量无锁切片行数（推荐 8096~32768）",
+        "name": "chunk_size"
+      },
+      {
+        "description": "Watermark 对齐分组名（同组快慢流互相限速）",
+        "name": "align_group"
+      },
+      {
+        "description": "允许快流超前慢流的最大分钟数（如 3）",
+        "name": "max_drift_min"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "anti_pattern": "上游多条流直接向 Partial-Update 表写入却不配置各自的 sequence-group，导致网络抖动晚到的旧支付状态把新状态覆盖回退。",
+    "date": "2026-12-01",
+    "evidence_quote": "利用 Partial-Update 合并引擎与按业务流划分的 Sequence Group，可将 TB 级多流 Flink Regular Join 降级为零状态的湖仓异步拼宽。",
+    "id": "p-bd-paimon-partial-update-ddl-l2",
+    "level": "L3",
+    "lifecycle": "active",
+    "plain_summary": "Paimon 部分列更新加 Sequence Group 防乱序建表模板，让多条长周期业务流各自入湖拼宽表、省去双流 Join 状态。",
+    "role": "实时湖仓数据架构师",
+    "source_title": "Apache Paimon 官方文档：Merge Engine — Partial Update（多流拼宽与 Sequence Group）",
+    "source_url": "https://paimon.apache.org/docs/master/primary-key-table/merge-engine/partial-update/",
+    "sub_tags": [
+      "实时数仓与维表关联",
+      "湖仓一体（Paimon / Iceberg / Hudi）"
+    ],
+    "template": "-- Apache Paimon 多流无状态拼宽表（含 Sequence Group 防乱序覆盖）\nCREATE TABLE {{catalog_db}}.{{wide_table}} (\n    {{primary_key}} BIGINT,\n    -- 流 1：下单主信息组\n    order_amt DECIMAL(18, 2),\n    order_ts TIMESTAMP(3),\n    -- 流 2：支付信息组\n    pay_channel STRING,\n    pay_ts TIMESTAMP(3),\n    -- 流 3：物流履约信息组\n    delivery_status STRING,\n    delivery_ts TIMESTAMP(3),\n    dt STRING,\n    PRIMARY KEY (dt, {{primary_key}}) NOT ENFORCED\n) PARTITIONED BY (dt)\nWITH (\n    'bucket' = '{{bucket_num}}',\n    'merge-engine' = 'partial-update',\n    'partial-update.ignore-delete' = 'true',\n    'fields.order_ts.sequence-group' = 'order_amt',\n    'fields.pay_ts.sequence-group' = 'pay_channel',\n    'fields.delivery_ts.sequence-group' = 'delivery_status',\n    'changelog-producer' = '{{changelog_mode}}',\n    'deletion-vectors.enabled' = 'true',\n    'file.compression' = 'zstd'\n);",
+    "title": "Apache Paimon Partial-Update（多流无状态拼宽 + Sequence Group 防乱序）建表模板",
+    "topic": "湖仓一体架构",
+    "tuning_tips": "各写入流只填本流负责的列，其他流字段必须显式传 NULL（不要传空字符串）；开启 partial-update.ignore-delete=true 防止上游局部撤回误删整条宽表行。",
+    "use_case": "适用于订单、支付、物流、售后等多条长周期独立流共同拼装一张核心主题宽表，彻底消灭 TB 级双流 Join 状态。",
+    "variables": [
+      {
+        "description": "Paimon Catalog 与库名（如 paimon_dwd.trade）",
+        "name": "catalog_db"
+      },
+      {
+        "description": "目标多流拼宽表名（如 dwd_order_full_wide）",
+        "name": "wide_table"
+      },
+      {
+        "description": "业务唯一主键（如 order_id）",
+        "name": "primary_key"
+      },
+      {
+        "description": "分桶数（如 32）",
+        "name": "bucket_num"
+      },
+      {
+        "description": "下游流读 Changelog 模式（推荐 lookup 或 full-compaction）",
+        "name": "changelog_mode"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "anti_pattern": "审核发布后不执行 DROP BRANCH 或不配 RETAIN 天数，导致历史审核分支长期锁住过期数据文件无法回收存储空间。",
+    "date": "2026-12-01",
+    "evidence_quote": "在隔离审核分支完成写入与 DQC 校验后再通过 fast_forward 零拷贝原子切换 main 指针，确保下游永远不读到未认证脏数据。",
+    "id": "p-bd-iceberg-wap-publish-l2",
+    "level": "L3",
+    "lifecycle": "active",
+    "plain_summary": "Iceberg 分支写审发（WAP）SQL 流水线模板，数据先写分支过质检再原子切主干，杜绝脏数据暴露给看板。",
+    "role": "湖仓数据质量与平台工程师",
+    "source_title": "Apache Iceberg 官方文档：Branching, Tagging 与 Write-Audit-Publish 规范",
+    "source_url": "https://iceberg.apache.org/docs/latest/branching/",
+    "sub_tags": [
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "集群高可用、多活与灾备",
+      "数据血缘、质量与 DQC"
+    ],
+    "template": "-- 1. 开启表级 WAP 支持并创建当日隔离审核分支\nALTER TABLE {{iceberg_table}} SET TBLPROPERTIES ('write.wap.enabled' = 'true');\nALTER TABLE {{iceberg_table}} CREATE OR REPLACE BRANCH {{audit_branch}} RETAIN 3 DAYS;\n\n-- 2. WRITE：向审核分支隔离写入（线上 main 分支完全不受影响）\nSET spark.wap.branch = {{audit_branch}};\nINSERT OVERWRITE {{iceberg_table}} PARTITION (dt = '{{biz_date}}')\nSELECT * FROM {{upstream_stage_view}};\n\n-- 3. AUDIT：仅对审核分支执行 DQC 主键唯一与跨层总账对账\nSELECT\n    COUNT(1) AS total_rows,\n    COUNT(DISTINCT {{primary_key}}) AS distinct_pk,\n    SUM({{amount_col}}) AS total_amt\nFROM {{iceberg_table}} VERSION AS OF '{{audit_branch}}'\nWHERE dt = '{{biz_date}}';\n\n-- 4. PUBLISH：审核通过后零拷贝毫秒级原子合并至 main 并清理分支\nCALL {{catalog_name}}.system.fast_forward('{{iceberg_table}}', 'main', '{{audit_branch}}');\nALTER TABLE {{iceberg_table}} DROP BRANCH IF EXISTS {{audit_branch}};",
+    "title": "Apache Iceberg Write-Audit-Publish（WAP 分支隔离质检 + 原子发布）SQL 流水线模板",
+    "topic": "湖仓一体架构",
+    "tuning_tips": "建议将步骤 3 的 DQC SQL 结果接入调度断言门禁：当 total_rows == distinct_pk 且总金额误差 < 0.1% 时自动触发步骤 4 fast_forward。",
+    "use_case": "适用于核心财务/经营离线湖仓表，要求 100% 在 DQC 强校验通过后才对全公司 BI 看板与下游作业原子可见。",
+    "variables": [
+      {
+        "description": "Iceberg 目标表全名（如 prod_iceberg.dwd.dwd_order_d）",
+        "name": "iceberg_table"
+      },
+      {
+        "description": "当日审核分支名（如 audit_20261201）",
+        "name": "audit_branch"
+      },
+      {
+        "description": "业务日期分区（YYYY-MM-DD）",
+        "name": "biz_date"
+      },
+      {
+        "description": "上游加工结果临时视图名",
+        "name": "upstream_stage_view"
+      },
+      {
+        "description": "唯一性校验主键列（如 order_id）",
+        "name": "primary_key"
+      },
+      {
+        "description": "跨层总账对账金额列（如 pay_amount）",
+        "name": "amount_col"
+      },
+      {
+        "description": "Iceberg Catalog 名称（如 prod_iceberg）",
+        "name": "catalog_name"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "anti_pattern": "给全表几十个低区分度列统统加上倒排索引，或者将 Ad-hoc 资源组的 enable_memory_overcommit 设为 true 导致慢查询挤爆核心看板内存。",
+    "date": "2026-12-01",
+    "evidence_quote": "在高频非前缀过滤列与文本列按需配置倒排索引，并在集群层用 Workload Group 隔离核心看板与 Ad-hoc 资源池，兼顾多维极速检索与混合负载稳态。",
+    "id": "p-bd-olap-inverted-wg-l2",
+    "level": "L2",
+    "lifecycle": "active",
+    "plain_summary": "Doris 倒排索引建表叠加 Workload Group 资源硬隔离模板，既支持多条件秒查又防一条慢查询打挂核心报表。",
+    "role": "OLAP 平台架构师",
+    "source_title": "Apache Doris 官方文档：Workload Group（多租户资源隔离与倒排索引实践）",
+    "source_url": "https://doris.apache.org/docs/3.x/admin-manual/workload-management/workload-group/",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）",
+      "实时数仓与维表关联",
+      "集群高可用、多活与灾备"
+    ],
+    "template": "-- 1. 高维自由筛选与日志检索表（前 36B 定长前缀索引 + 按需倒排索引）\nCREATE TABLE {{db_name}}.{{table_name}} (\n    dt DATE NOT NULL,\n    service_id INT NOT NULL,\n    trace_id VARCHAR(64),\n    err_code VARCHAR(32),\n    log_msg TEXT,\n    INDEX idx_trace (trace_id) USING INVERTED COMMENT '高基数精准点查',\n    INDEX idx_err (err_code) USING INVERTED COMMENT '异常码多维过滤',\n    INDEX idx_msg (log_msg) USING INVERTED PROPERTIES(\"parser\" = \"unicode\", \"support_phrase\" = \"true\")\n)\nDUPLICATE KEY(dt, service_id)\nPARTITION BY RANGE(dt) ()\nDISTRIBUTED BY RANDOM BUCKETS {{bucket_count}}\nPROPERTIES (\n    \"compression\" = \"ZSTD\",\n    \"dynamic_partition.enable\" = \"true\",\n    \"dynamic_partition.time_unit\" = \"DAY\",\n    \"dynamic_partition.start\" = \"-{{retain_days}}\",\n    \"dynamic_partition.end\" = \"3\"\n);\n\n-- 2. Workload Group 资源硬隔离（核心看板保底 vs Ad-hoc 沙箱限流）\nCREATE WORKLOAD GROUP IF NOT EXISTS wg_core_bi PROPERTIES (\n    \"cpu_share\" = \"70\",\n    \"memory_limit\" = \"65%\",\n    \"enable_memory_overcommit\" = \"true\"\n);\nCREATE WORKLOAD GROUP IF NOT EXISTS wg_adhoc_sandbox PROPERTIES (\n    \"cpu_share\" = \"20\",\n    \"memory_limit\" = \"25%\",\n    \"enable_memory_overcommit\" = \"false\",\n    \"max_concurrency\" = \"{{adhoc_max_concurrency}}\",\n    \"max_queue_size\" = \"20\"\n);",
+    "title": "Apache Doris 倒排索引日志/多维表 + Workload Group 资源隔离配置模板",
+    "topic": "OLAP 引擎与查询加速",
+    "tuning_tips": "纯追加日志表配合 DISTRIBUTED BY RANDOM 可彻底规避热点分桶倾斜，同时关闭不必要的 BloomFilter 避免与倒排索引重复占空间。",
+    "use_case": "适用于客服工单、交易风控或日志多维检索场景，同时硬隔离核心报表组与自助分析组防一条慢 SQL 打挂集群。",
+    "variables": [
+      {
+        "description": "OLAP 数据库名（如 ods_obs）",
+        "name": "db_name"
+      },
+      {
+        "description": "日志或多维检索表名（如 ods_app_log_d）",
+        "name": "table_name"
+      },
+      {
+        "description": "分桶数（如 32，纯追加日志推荐 DISTRIBUTED BY RANDOM 防倾斜）",
+        "name": "bucket_count"
+      },
+      {
+        "description": "动态分区保留天数（如 30）",
+        "name": "retain_days"
+      },
+      {
+        "description": "自助分析沙箱最大并发查询上限（如 10）",
+        "name": "adhoc_max_concurrency"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "anti_pattern": "将 oss.endpoint 误配为对象存储公网域名，导致每次湖仓联邦全表扫描产生巨额公网出站流量账单。",
+    "date": "2026-12-01",
+    "evidence_quote": "在 External Catalog 中开启元数据缓存与 BE 本地高速 File Cache，无需数据搬迁即可实现温冷湖表的高性能联邦查询。",
+    "id": "p-bd-olap-lake-catalog-cache-l2",
+    "level": "L3",
+    "lifecycle": "active",
+    "plain_summary": "Doris/StarRocks 挂载 Paimon/Iceberg 联邦 Catalog 并开启本地 NVMe 热缓存模板，让冷湖历史数据查出内表速度。",
+    "role": "湖仓一体与 OLAP 工程师",
+    "source_title": "Apache Doris 官方文档：Lakehouse Overview（湖仓联邦查询与本地热缓存加速）",
+    "source_url": "https://doris.apache.org/docs/3.x/lakehouse/lakehouse-overview/",
+    "sub_tags": [
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "存算分离与云原生调度",
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "template": "-- 1. 创建 Apache Paimon 湖仓联邦 Catalog（带元数据缓存）\nCREATE CATALOG {{catalog_name}} PROPERTIES (\n    'type' = 'paimon',\n    'warehouse' = '{{warehouse_uri}}',\n    'metastore' = 'hive',\n    'uri' = '{{hms_thrift_uri}}',\n    'oss.endpoint' = '{{oss_endpoint}}',\n    'metadata.cache.ttl-second' = '300',\n    'enable.file.cache' = 'true'\n);\n\n-- 2. BE 节点配置本地 NVMe File Cache（写入 be.conf）\n# enable_file_cache = true\n# file_cache_path = [{\"path\":\"{{nvme_cache_dir}}\",\"total_size\":{{cache_size_bytes}},\"query_limit\":{{query_cache_bytes}}}]\n\n-- 3. 基于湖表创建分区增量异步物化视图（热看板自动透明改写）\nCREATE MATERIALIZED VIEW {{mv_name}}\nBUILD IMMEDIATE REFRESH AUTO ON SCHEDULE EVERY 1 HOUR\nPARTITION BY (dt)\nDISTRIBUTED BY HASH(city_id) BUCKETS 16\nAS\nSELECT dt, city_id, COUNT(1) AS order_cnt, SUM(pay_amount) AS gmv\nFROM {{catalog_name}}.{{lake_db}}.{{lake_table}}\nGROUP BY dt, city_id;",
+    "title": "Doris / StarRocks 挂载 Paimon / Iceberg 湖仓联邦 Catalog + 本地 NVMe 热缓存模板",
+    "topic": "OLAP 引擎与查询加速",
+    "tuning_tips": "务必使用云厂商同地域内网 Endpoint，并定期对高频联邦湖表执行 ANALYZE TABLE 收集列级统计信息，避免多表联邦 Join 计划退化。",
+    "use_case": "适用于热数据进 OLAP 内表、历史 1~3 年温冷数据保留在 OSS/S3 上的 Paimon/Iceberg 数据湖并由 Doris/StarRocks 直连加速。",
+    "variables": [
+      {
+        "description": "联邦外部 Catalog 名称（如 paimon_lake）",
+        "name": "catalog_name"
+      },
+      {
+        "description": "对象存储湖仓路径（如 oss://company-wh/paimon）",
+        "name": "warehouse_uri"
+      },
+      {
+        "description": "Hive Metastore 地址（如 thrift://hms-01:9083）",
+        "name": "hms_thrift_uri"
+      },
+      {
+        "description": "对象存储内网 Endpoint（严禁走公网产生高额流量费）",
+        "name": "oss_endpoint"
+      },
+      {
+        "description": "BE 本地 NVMe 缓存目录（如 /data/nvme0/doris_cache）",
+        "name": "nvme_cache_dir"
+      },
+      {
+        "description": "单盘最大缓存字节数（如 536870912000 即 500GB）",
+        "name": "cache_size_bytes"
+      },
+      {
+        "description": "单查询缓存上限字节数（如 107374182400 即 100GB）",
+        "name": "query_cache_bytes"
+      },
+      {
+        "description": "热聚合异步物化视图名称（如 mv_city_gmv_hourly）",
+        "name": "mv_name"
+      },
+      {
+        "description": "数据湖目标库名",
+        "name": "lake_db"
+      },
+      {
+        "description": "数据湖底层明细表名",
+        "name": "lake_table"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "anti_pattern": "未配置 kyuubi.session.engine.idle.timeout 或把 spark.dynamicAllocation.minExecutors 设很大，导致白天自助查询结束后上百个空闲容器通宵占满集群。",
+    "date": "2026-12-01",
+    "evidence_quote": "配置 USER/GROUP 级引擎隔离、闲时自动回收超时与 SQL 静态安全插件，让自助分析平台彻底告别单点 ThriftServer 雪崩与算力空转。",
+    "id": "p-bd-kyuubi-serverless-conf-l2",
+    "level": "L3",
+    "lifecycle": "active",
+    "plain_summary": "Apache Kyuubi 多租户 SQL 网关配置模板，按部门隔离计算引擎并在无人查询时自动缩容到零节省算力。",
+    "role": "大数据平台架构师",
+    "source_title": "Apache Kyuubi 官方文档：Kyuubi Architecture（多租户 Serverless SQL 网关）",
+    "source_url": "https://kyuubi.readthedocs.io/en/master/overview/architecture.html",
+    "sub_tags": [
+      "Spark 离线调优与防倾斜",
+      "集群高可用、多活与灾备"
+    ],
+    "template": "# Apache Kyuubi 多租户高可用网关生产模板（kyuubi-defaults.conf）\nkyuubi.ha.addresses={{zk_quorum}}\nkyuubi.ha.namespace=kyuubi_prod\n# 引擎按用户/部门物理隔离，避免一人大查询拖挂全员\nkyuubi.engine.share.level={{share_level}}\nkyuubi.engine.type=SPARK_SQL\nkyuubi.engine.pool.size={{engine_pool_size}}\n# Serverless 闲时自动缩零，杜绝夜间算力空耗\nkyuubi.session.engine.idle.timeout=PT{{idle_timeout_min}}M\nkyuubi.session.check.interval=PT1M\n# 默认下发防雪崩与安全限流参数\nspark.master={{spark_master}}\nspark.dynamicAllocation.enabled=true\nspark.dynamicAllocation.minExecutors=0\nspark.dynamicAllocation.maxExecutors={{max_executors}}\nspark.sql.extensions=org.apache.kyuubi.plugin.spark.authz.RangerSparkExtension\nspark.sql.adaptive.enabled=true",
+    "title": "Apache Kyuubi 多租户 Serverless Spark SQL 网关（隔离 + 闲时缩零）配置模板",
+    "topic": "大数据平台架构与成本",
+    "tuning_tips": "对于 BI 公共系统账号接入，务必在 JDBC URL 中透传 hive.server2.proxy.user 实现真实终端用户级隔离与 Ranger 精准鉴权。",
+    "use_case": "适用于企业统一自助 BI / Ad-hoc SQL 网关部署，按用户/部门隔离 Spark Engine 并闲时自动释放全部计算容器。",
+    "variables": [
+      {
+        "description": "高可用注册中心地址（如 zk1:2181,zk2:2181,zk3:2181）",
+        "name": "zk_quorum"
+      },
+      {
+        "description": "引擎隔离粒度（推荐 USER 或 GROUP）",
+        "name": "share_level"
+      },
+      {
+        "description": "同租户并发引擎池大小（防公共账号单点排队，如 4）",
+        "name": "engine_pool_size"
+      },
+      {
+        "description": "无查询自动销毁引擎分钟数（推荐 15~30）",
+        "name": "idle_timeout_min"
+      },
+      {
+        "description": "计算调度集群（yarn 或 k8s://https://k8s-api:6443）",
+        "name": "spark_master"
+      },
+      {
+        "description": "单租户引擎最大 Executor 上限（防刷爆集群，如 40）",
+        "name": "max_executors"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "anti_pattern": "契约只停留在文档里没有接入 GitLab/GitHub CI 对比业务 DDL 变更脚本，导致上游发版依然绕过校验。",
+    "date": "2026-12-01",
+    "evidence_quote": "以声明式 YAML 契约显式约定核心源表 Schema、枚举值域、敏感等级与产出 SLA，并在业务 DDL 发版 CI 中自动检测破坏性变更。",
+    "id": "p-bd-gov-data-contract-yaml-l1",
+    "level": "L2",
+    "lifecycle": "active",
+    "plain_summary": "面向核心业务源表的声明式数据契约 YAML 与 CI 校验模板，把字段变更和枚举约束前移到业务发版前自动卡点。",
+    "role": "数据治理架构师",
+    "source_title": "OpenLineage 官方文档：跨引擎字段级数据血缘标准与数据治理实践",
+    "source_url": "https://openlineage.io/docs/",
+    "sub_tags": [
+      "数据血缘、质量与 DQC"
+    ],
+    "template": "# 核心源表数据契约声明（存入业务仓 contracts/{{table_name}}.contract.yaml）\ncontract_version: \"1.0\"\ndataset:\n  system: \"{{source_system}}\"\n  database: \"{{db_name}}\"\n  table: \"{{table_name}}\"\n  owner_team: \"{{owner_team}}\"\n  dw_consumers: [\"{{p0_dw_table}}\"]\nsla:\n  freshness_max_delay_min: {{max_delay_min}}\n  availability: \"99.95%\"\n  breaking_change_notice_days: 7\nschema:\n  - name: \"{{primary_key}}\"\n    type: \"BIGINT\"\n    nullable: false\n    unique: true\n  - name: \"{{enum_column}}\"\n    type: \"TINYINT\"\n    nullable: false\n    allowed_values: [1, 2, 3, 4]\n    semantic_note: \"1=待支付, 2=已支付, 3=已退款, 4=已取消（新增枚举必须先更新契约）\"\n  - name: \"{{sensitive_col}}\"\n    type: \"VARCHAR\"\n    security_level: \"L3_PII\"\n    masking_policy: \"HMAC_SHA256_KMS\"\nquality_gates:\n  ci_block_on: [\"column_drop\", \"type_narrowing\", \"enum_meaning_change\"]",
+    "title": "企业级核心业务源表「数据契约（Data Contract）」声明式 YAML 与 CI 卡点模板",
+    "topic": "数据治理与资产安全",
+    "tuning_tips": "优先覆盖 Top 20 交易与财务主表，兼容型加列自动放行并推送通知，仅对删列、改类型与改枚举语义执行强阻断评审。",
+    "use_case": "适用于公司 Top 20 核心交易、支付与用户源表，建立研发与数仓之间的机器可校验接口契约，根治上游静默改字段事故。",
+    "variables": [
+      {
+        "description": "上游业务系统名（如 trade_core_mysql）",
+        "name": "source_system"
+      },
+      {
+        "description": "源库名（如 trade_db）",
+        "name": "db_name"
+      },
+      {
+        "description": "核心源表名（如 t_order_main）",
+        "name": "table_name"
+      },
+      {
+        "description": "上游业务研发负责团队与值班群",
+        "name": "owner_team"
+      },
+      {
+        "description": "下游核心受影响数仓 P0 表名",
+        "name": "p0_dw_table"
+      },
+      {
+        "description": "允许最大同步延迟分钟数（如 5）",
+        "name": "max_delay_min"
+      },
+      {
+        "description": "唯一主键列（如 order_id）",
+        "name": "primary_key"
+      },
+      {
+        "description": "受枚举值域保护的状态/渠道字段（如 order_status）",
+        "name": "enum_column"
+      },
+      {
+        "description": "需强制分类分级脱敏的 PII 字段（如 buyer_mobile）",
+        "name": "sensitive_col"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "anti_pattern": "1. 对实时监控大盘 SQL 不加时间列过滤条件或时间窗口过宽，导致无法利用列统计信息跳过无关 Arrow 批次，退化为千万行级全量解压与扫描（原文全量扫描耗时 0.81s 至 2.59s，而 5% 时间窗口配合批次裁剪仅需 0.06s）；2. 查询 PrimaryKey 表时未在 WHERE 中提供完整主键谓词（或对主键列做函数运算），导致无法命中 Lookup Planning 而退化为全表扫描或全量 Union Read（吞吐从约 1,943 lookups/s 暴跌至约 4 至 56 lookups/s）。",
+    "date": "2026-12-05",
+    "evidence_quote": "Fluss can use column statistics to skip irrelevant batches. For a query over a time window, for example, it can skip any batch whose entire timestamp range falls outside that window.",
+    "id": "p-5094c876",
+    "level": "L3",
+    "lifecycle": "active",
+    "plain_summary": "Doris 联合查询 Fluss 实时流与 Paimon 历史湖表的 SQL 模板，覆盖实时聚合看板和主键秒级点查两种高频场景。",
+    "role": "湖仓一体数据开发与 OLAP 查询优化工程师",
+    "source_title": "How Apache Doris optimizes Apache Fluss reads: from JNI conversion to native Arrow batches",
+    "source_url": "https://doris.apache.org/blog/apache-doris-fluss-native-arrow-reader/",
+    "sub_tags": [
+      "维度建模与数仓分层",
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "template": "-- ============================================================\n-- 场景 A：流湖一体时间窗口聚合查询（触发列统计信息过滤下推与批次裁剪）\n-- 前置要求：过滤条件应直接作用于时间列，避免触发全量 Lake + Log 扫描\n-- ============================================================\nSELECT\n    {{group_col}},\n    COUNT(*) AS event_cnt\nFROM {{catalog_name}}.{{database_name}}.{{log_table_name}}\nWHERE {{time_col}} >= NOW() - INTERVAL {{window_interval}}\nGROUP BY {{group_col}}\nORDER BY event_cnt DESC\nLIMIT {{top_n}};\n\n-- ============================================================\n-- 场景 B：主键表完整主键精确点查（触发 Lookup Planning 直连 Key Store）\n-- 适用范围：活跃分区直查 Fluss Key Store；已过期分区自动路由至 __historical__ 分区查 Paimon 本地 Lookup 文件\n-- ============================================================\nSELECT *\nFROM {{catalog_name}}.{{database_name}}.{{pk_table_name}}\nWHERE {{pk_col}} = {{pk_value}};",
+    "title": "Doris + Fluss 流湖一体实时聚合与主键点查 SQL 模板",
+    "topic": "湖仓一体架构",
+    "tuning_tips": "1. 对高基数、窄时间窗口的实时看板 SQL，务必确保范围谓词直接作用于时间列以便 Fluss 利用列统计信息跳过整个不匹配的 Arrow Batch；2. 若业务存在大量已过期历史分区的主键点查，需验证集群已启用历史分区 Lookup 路由（通过 __historical__ 分区访问 Paimon 本地 Lookup 文件），实测可将过期分区点查吞吐从 56 lookups/s 提升至约 1,957 lookups/s；3. 存在高并发点查时，需关注 Doris FE 规划调度与 BE Fragment 创建固定开销（单次点查占约 4.95ms 累计 CPU），建议配合元数据与分区列表缓存降低单次请求开销。",
+    "use_case": "适用于基于 Apache Fluss 承载实时变更流、Paimon 承载湖上历史快照，并通过 Apache Doris 进行 Union Read 统一 SQL 分析的场景，覆盖最近时间窗口高频聚合看板（千万行级日志扫描）及高并发主键精确点查。",
+    "variables": [
+      {
+        "description": "Doris 中已挂载的 Fluss Catalog 名称（如 fluss）",
+        "name": "catalog_name"
+      },
+      {
+        "description": "Fluss 目标库名（如 wiki 或具体业务库名）",
+        "name": "database_name"
+      },
+      {
+        "description": "Append-Only 日志表表名（用于时间窗口聚合查询）",
+        "name": "log_table_name"
+      },
+      {
+        "description": "PrimaryKey 主键表表名（用于状态合并或主键精确点查）",
+        "name": "pk_table_name"
+      },
+      {
+        "description": "用于范围过滤下推与批次裁剪的时间戳列名",
+        "name": "time_col"
+      },
+      {
+        "description": "时间窗口大小与单位（如 1 HOUR 或 15 MINUTE）",
+        "name": "window_interval"
+      },
+      {
+        "description": "实时聚合分析的分组维度列名",
+        "name": "group_col"
+      },
+      {
+        "description": "TopN 排序返回的最大行数",
+        "name": "top_n"
+      },
+      {
+        "description": "主键表的主键列名（需提供完整主键谓词以触发索引点查）",
+        "name": "pk_col"
+      },
+      {
+        "description": "待精确查询的主键值（字符串类型需带单引号）",
+        "name": "pk_value"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "anti_pattern": "1. 仅观察单次查询端到端响应时间（Elapsed Time），忽略多线程并发下的累计 CPU-seconds 统计，导致无法发现 JNI 路径下高达 78% 的 Java 解码与逐格拷贝隐性算力浪费；2. 在未区分全表扫描（JNI 仅 4 lookups/s）与引擎调度开销（FE 与 BE 合计 4.95ms）的情况下盲目扩容 BE 或 Fluss 节点，既浪费硬件成本又无法解决执行计划未下推与缺少元数据缓存的根因。",
+    "date": "2026-12-05",
+    "evidence_quote": "Of approximately 15.5 CPU-seconds, zstd decompression accounted for about 2.1, Java decoding and cell-by-cell copying for about 12.0, and Doris plus kernel work for about 1.3.",
+    "id": "p-6fdfc1e0",
+    "level": "L2",
+    "lifecycle": "active",
+    "plain_summary": "Doris 读 Fluss 出现 CPU 飙升或点查吞吐暴跌时的排查手册，指导核验 Arrow 零拷贝路径、并发度与谓词下推。",
+    "role": "OLAP 引擎内核与大数据平台性能调优工程师",
+    "source_title": "How Apache Doris optimizes Apache Fluss reads: from JNI conversion to native Arrow batches",
+    "source_url": "https://doris.apache.org/blog/apache-doris-fluss-native-arrow-reader/",
+    "sub_tags": [
+      "维度建模与数仓分层",
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "template": "# Doris x Fluss 读链路性能诊断 Runbook（目标表：{{target_table}}，表类型：{{table_type}}）\n\n## 第一步：基线耗时与 CPU 时间拆解（识别跨语言序列化瓶颈）\n1. 针对 {{scan_row_scale}} 级查询记录端到端 Elapsed Time（判断是否超出阈值 {{elapsed_threshold_sec}} s）与多线程累计 CPU-seconds。\n2. 在 BE 节点使用 {{cpu_profile_tool}} 采样读路径火焰图，核对三大阶段 CPU 占比：\n   - 解压阶段（如 zstd 解压，基线参考：2000 万行约 2.1 CPU-s）\n   - Java 解码与逐格拷贝阶段（JNI 路径下构造 Java 行对象并逐字段写入 Doris 列，基线参考：约 12.0 CPU-s，占比高达 78%）\n   - Doris 计算与内核调度（基线参考：约 1.3 CPU-s）\n3. 判定标准：若 Java 解码与逐格拷贝占比超过 50%，确认瓶颈为“列转行再转列”的冗余格式转换，应规划升级或切换至基于 fluss-rust 与 Arrow C Data Interface 的 Native Arrow Reader 零拷贝按列直传路径。\n\n## 第二步：检查范围过滤下推与批次裁剪\n1. 检查业务查询是否带有时间或数值范围过滤条件。\n2. 验证读取端是否开启基于列统计信息的 Range Filter Pushdown，确认能够整批跳过范围完全不匹配的 Arrow Batch（基线对比：5% 时间窗口未裁剪耗时 0.33s，开启列统计信息裁剪后降至 0.06s）。\n\n## 第三步：核查主键表点查执行计划与冷热分区路由（目标 QPS：{{lookup_qps_target}} lookups/s）\n1. 若 {{table_type}} 为 PrimaryKey Table，通过 EXPLAIN 检查包含完整主键谓词的 SQL 是否生成了 Lookup Planning 计划：\n   - 异常特征：吞吐仅约 4 lookups/s（JNI 全表扫描）或约 56 lookups/s（过期分区走 Union Read 扫湖）。\n   - 预期路径：活跃分区直连 Fluss Key Store（约 1,943 lookups/s）；已过期分区路由至 __historical__ 分区由 Fluss 服务端查询 Paimon 本地 Lookup 文件（约 1,957 lookups/s）。\n\n## 第四步：评估 FE/BE 查询准备固定开销（高并发点查进阶调优）\n1. 当点查已走通直连 Key Store 且单次累计 CPU 降至约 5.2 ms 级时，进一步拆解固定开销：\n   - FE 解析、规划与调度：约 3.07 ms\n   - BE Fragment 初始化与执行：约 1.88 ms\n   - Fluss 服务端与客户端实际取数：仅约 0.25 ms（0.10 ms + 0.15 ms）\n2. 优化动作：当瓶颈转移至 FE/BE 调度层时，优先启用或完善分区列表与元数据缓存，减少重复元数据访问，并评估面向主键点查的短路径执行计划。",
+    "title": "Apache Doris 读取 Fluss 读链路 CPU 瓶颈排查与加速 Runbook",
+    "topic": "OLAP 引擎与查询加速",
+    "tuning_tips": "1. 吞吐型全表或宽窗口扫描优先引入 Native Arrow Reader 消除跨语言列转行开销（2000 万行扫描可获约 3.2x 加速），其并发度受 CPU 核数约束明显，压测时建议同步观测 CPU 利用率；2. 窄时间窗口分析优先验证列统计信息批次裁剪是否生效（可获得高达 26x 综合加速）；3. 主键表高并发点查应重点关注 FE 元数据缓存与短路径规划，避免 0.25ms 的存储取数耗时被 4.95ms 的 FE/BE 准备开销掩盖。",
+    "use_case": "适用于 Apache Doris 通过 Fluss Catalog 查询实时流表或流湖一体主键表时，出现 BE 节点 CPU 飙高、大批量扫描延迟偏长（秒级以上）或高并发主键点查 QPS 过低（仅个位数至几十 QPS）的线上性能诊断与架构升级评估场景。",
+    "variables": [
+      {
+        "description": "存在读性能瓶颈的 Doris Fluss Catalog 目标表全限定名",
+        "name": "target_table"
+      },
+      {
+        "description": "目标表类型（Append-Only Log Table 或 PrimaryKey Table）",
+        "name": "table_type"
+      },
+      {
+        "description": "典型查询的扫描行数量级（如 2000万行）",
+        "name": "scan_row_scale"
+      },
+      {
+        "description": "业务可接受的单次扫描端到端耗时阈值（单位为秒）",
+        "name": "elapsed_threshold_sec"
+      },
+      {
+        "description": "BE 节点 CPU 热点采样工具名称（如 perf 或 async-profiler）",
+        "name": "cpu_profile_tool"
+      },
+      {
+        "description": "主键点查场景的目标并发吞吐指标（单位 lookups/s）",
+        "name": "lookup_qps_target"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "anti_pattern": "未先排查 Audit 日志与运行中大查询就直接重启全集群 FE/BE，或在未配置连接池空闲回收的情况下盲目将 max_user_connections 永久调至极大值，导致大查询持续打满内存并掩盖应用侧连接泄漏问题。",
+    "date": "2026-12-05",
+    "evidence_quote": "Investigate whether there were any resource-intensive queries during the time when the monitoring metrics became abnormal. Large queries may consume significant system resources, causing other queries to timeout or fail.",
+    "id": "p-02fd34dd",
+    "level": "L2",
+    "lifecycle": "active",
+    "plain_summary": "StarRocks 机器指标正常但查询报错、连接打满或 P95 延迟突增时的应急排障手册，助你快速限流定位慢查询。",
+    "role": "OLAP 引擎运维与实时数仓值班工程师",
+    "source_title": "StarRocks Monitor & Alert Guide_Part 3: Application Availability",
+    "source_url": "https://www.starrocks.io/blog/starrocks-monitor-alert-guide_part-3-application-availability",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "template": "# StarRocks 查询异常、连接打满与 P95 延迟突刺排查 Runbook\n\n## 1. PromQL 核心告警规则配置\n```promql\n# 1.1 查询报错率过高（>0.1 次/秒 或 1 分钟内新增失败 >10）\nsum by (job,instance)(starrocks_fe_query_err_rate{job=\"{{job_name}}\"}) * 100 > 10\nincrease(starrocks_fe_query_internal_err{job=\"{{job_name}}\"}[1m]) > 10\n\n# 1.2 单用户连接数超限（>90，需 v3.1.16+/v3.2.12+/v3.3.4+）\nsum(starrocks_fe_connection_total{job=\"{{job_name}}\"}) by (user) > 90\n\n# 1.3 P95 查询延迟突刺（单位 ms，默认阈值 5000）\nstarrocks_fe_query_latency_ms{job=\"{{job_name}}\", quantile=\"0.95\"} > {{p95_threshold_ms}}\n```\n\n## 2. 报错 SQL 定位（Audit 日志与审计表）\n```bash\n# 检索 FE 审计日志中的失败语句，并在 fe.log 中搜索对应 SQL 堆栈\ngrep 'State=ERR' fe.audit.log\n```\n```sql\n-- 若已部署 AuditLoader 插件，直接查询审计表定位报错语句\nSELECT stmt\nFROM starrocks_audit_db__.starrocks_audit_tbl__\nWHERE state = 'ERR';\n```\n\n## 3. 连接数打满排查与应急止血\n```sql\n-- 检查当前活跃连接来源并清理异常连接\nSHOW PROCESSLIST;\n-- KILL <connection_id>;\n\n-- 加速空闲连接自动释放（单位：秒）\nSET wait_timeout = {{wait_timeout_sec}};\n\n-- 应急放宽目标用户的最大连接数限制（v3.1.16+ / v3.2.12+ / v3.3.4+）\nALTER USER '{{target_user}}' SET PROPERTIES (\"max_user_connections\" = \"{{max_user_connections}}\");\n-- 若为 v2.5 及更早版本使用：\n-- SET PROPERTY FOR '{{target_user}}' 'max_user_connections' = '{{max_user_connections}}';\n```\n\n## 4. P95 延迟突刺与大查询止血\n```sql\n-- 查看当前运行中耗时最长的大查询并获取 QueryId\nSHOW PROC '/current_queries';\n\n-- 紧急终止抢占资源的大查询以恢复集群可用性\nKILL {{slow_query_id}};\n```\n-- 若伴随持续高 CPU / 内存 / 磁盘 IO 饱和，临时限流后重启高负载 BE 节点清队列，必要时扩容 BE。",
+    "title": "StarRocks 查询报错、连接数打满与 P95 延迟飙升应急排查 Runbook",
+    "topic": "OLAP 引擎与查询加速",
+    "tuning_tips": "线上建议将 P95 延迟告警阈值设为 5000ms，单用户连接数告警线设为 90；当因突发流量触发延迟突刺时，优先通过 KILL 终止阻塞大查询并临时限流，若集群资源长期满载则按需横向扩容 BE 节点。",
+    "use_case": "适用于 StarRocks 集群在基础设施监控正常但业务侧出现查询报错率上升、单用户连接数超限（>90）或 P95 查询延迟超过 5s 时的在线排障与紧急恢复场景。",
+    "variables": [
+      {
+        "description": "Prometheus 采集配置中 StarRocks 集群对应的 job 名称",
+        "name": "job_name"
+      },
+      {
+        "description": "P95 查询延迟告警阈值（单位毫秒，默认 5000）",
+        "name": "p95_threshold_ms"
+      },
+      {
+        "description": "空闲连接自动回收等待时间（单位秒，如 3600）",
+        "name": "wait_timeout_sec"
+      },
+      {
+        "description": "发生连接数超限或高频建连异常的数据库用户名",
+        "name": "target_user"
+      },
+      {
+        "description": "应急放宽的单用户最大连接数上限（如 1000）",
+        "name": "max_user_connections"
+      },
+      {
+        "description": "通过 current_queries 定位到的长耗时大查询 QueryId",
+        "name": "slow_query_id"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "anti_pattern": "在未核查集群健康副本数时直接对异常 Tablet 强行标记 BAD，或在单库写入变慢（write cost 过高或 PK 索引构建慢）时仅一味调高 max_running_txn_num_per_db 而不排查 BE 写入队列饱和度，导致事务堆积雪崩。",
+    "date": "2026-12-05",
+    "evidence_quote": "Try increasing the parallelism. The concurrency of a single Routine Load job is determined by the minimum of the following four values:",
+    "id": "p-a34e1d09",
+    "level": "L2",
+    "lifecycle": "active",
+    "plain_summary": "StarRocks Routine Load 积压、并发事务超限与加减列变更失败的一站式调优清单，涵盖合批参数与内存阈值调整。",
+    "role": "实时数仓开发与 StarRocks 平台架构师",
+    "source_title": "StarRocks Monitor & Alert Guide_Part 3: Application Availability",
+    "source_url": "https://www.starrocks.io/blog/starrocks-monitor-alert-guide_part-3-application-availability",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）",
+      "实时数仓与维表关联"
+    ],
+    "template": "# StarRocks 写入事务堆积、Routine Load 滞后与 Schema Change 失败调优 Runbook\n\n## 1. Routine Load 消费滞后排查与并发调优\n```sql\n-- 检查作业状态（关注 State、ReasonOfStateChanged、ErrorLogUrls、TrackingSQL）\nSHOW ROUTINE LOAD FROM {{db_name}};\n\n-- 若为 PAUSED 状态，先执行 TrackingSQL 排查脏数据或报错后再恢复\n-- 若为 RUNNING 但消费滞后（>30万条），调高单作业期望并发度\nALTER ROUTINE LOAD FOR {{routine_load_jobname}}\nPROPERTIES (\n  \"desired_concurrent_number\" = \"{{desired_concurrent_num}}\"\n);\n```\n\n## 2. 单库写入事务超限与慢写排查\n```sql\n-- 临时放宽单库并发导入事务上限（v3.1+ 默认关注 >900 告警，旧版本 >90）\nADMIN SET FRONTEND CONFIG (\"max_running_txn_num_per_db\" = \"{{max_running_txn_per_db}}\");\n```\n```bash\n# 在 Leader FE 日志搜索 \"status: ABORTED\" 定位写入超时（如 E1008 timeout）\n# 若日志呈现 write cost 极高而 publish 耗时短，需检查 Grafana BE LOAD 队列是否打满\n# 若主键模型 Publish 慢，检索 BE 持久化索引构建耗时（>=1000ms）：\ngrep \"build persistent index finish tablet\" be.INFO | grep -E 'time: [0-9]{4,}ms'\n# 临时规避可在 be.conf 配置 skip_pk_preload = true\n```\n\n## 3. 物化视图刷新异常恢复\n```sql\n-- 定位刷新失败或失活的物化视图\nSELECT TABLE_NAME, IS_ACTIVE, INACTIVE_REASON, TASK_NAME\nFROM information_schema.materialized_views\nWHERE LAST_REFRESH_STATE != 'SUCCESS';\n\n-- 重新激活并手动触发刷新，随后用 TASK_NAME 查询 information_schema.task_runs 根因\nALTER MATERIALIZED VIEW {{mv_name}} ACTIVE;\nREFRESH MATERIALIZED VIEW {{mv_name}};\n```\n\n## 4. Schema Change 失败排障与 BE/FE 参数调优\n```sql\n-- 查看任务失败原因 Msg 与 JobId\nSHOW ALTER COLUMN FROM {{db_name}};\n\n-- 原因1：单任务内存超限（默认 2GB 报错 Memory of schema change task exceed limit）\nUPDATE information_schema.be_configs\nSET value = {{sc_memory_limit_gb}}\nWHERE name = \"memory_limitation_per_thread_for_schema_change\";\n\n-- 原因2：创建新副本超时（Create replicas failed），调大超时与工作线程数\nADMIN SET FRONTEND CONFIG (\"tablet_create_timeout_second\" = \"{{tablet_create_timeout_sec}}\");\nUPDATE information_schema.be_configs\nSET value = {{alter_worker_count}}\nWHERE name = \"alter_tablet_worker_count\";\n\n-- 原因3：高频写入导致三副本状态暂时不一致，检查 UnhealthyTabletNum 并等待稳态后重试\nSHOW PROC '/statistic';\n```",
+    "title": "StarRocks 实时写入积压、事务超限与 Schema Change 失败调优 Runbook",
+    "topic": "OLAP 引擎与查询加速",
+    "tuning_tips": "Routine Load 实际并发度取 Kafka 分区数、desired_concurrent_number、存活 BE 节点数及 FE 参数 max_routine_load_task_concurrent_num（默认 5）四者最小值；若主键模型 Publish 阶段 build persistent index 耗时达数秒，可在 be.conf 临时设置 skip_pk_preload = true 缓解。",
+    "use_case": "适用于 Kafka Routine Load 消费延迟超 30 万条、单库并发导入事务超限（>900）、物化视图刷新中断或 Schema Change 因内存/超时/副本异常失败的生产诊断与参数调优。",
+    "variables": [
+      {
+        "description": "发生写入积压或 Schema Change 异常的数据库名称",
+        "name": "db_name"
+      },
+      {
+        "description": "出现消费滞后或处于 PAUSED 状态的 Routine Load 作业名",
+        "name": "routine_load_jobname"
+      },
+      {
+        "description": "Routine Load 期望并发度（不超过 Kafka 分区数与存活 BE 数）",
+        "name": "desired_concurrent_num"
+      },
+      {
+        "description": "单库允许的最大并发导入事务数（如临时调高至 2000）",
+        "name": "max_running_txn_per_db"
+      },
+      {
+        "description": "刷新失败或变为 INACTIVE 状态的异步物化视图名称",
+        "name": "mv_name"
+      },
+      {
+        "description": "单个 Schema Change 任务允许使用的最大内存（单位 GB，默认 2，如调至 8）",
+        "name": "sc_memory_limit_gb"
+      },
+      {
+        "description": "Schema Change 创建新 Tablet 副本的超时时间（单位秒，默认 10，如调至 60）",
+        "name": "tablet_create_timeout_sec"
+      },
+      {
+        "description": "BE 节点执行 Tablet 创建与变更的工作线程数（如调至 6）",
+        "name": "alter_worker_count"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W49"
+  },
+  {
+    "anti_pattern": "反模式是将原始底层物理表直接暴露给业务或 Agent 凭字段名猜测跨表 JOIN，省略关联前按目标粒度去重与有效性过滤；且同一指标在不同业务域未统一注册分子分母来源表与生效状态，极易导致多对多行数膨胀与统计口径静默失真。",
+    "date": "2026-12-16",
+    "evidence_quote": "关系的核心是明确「通过什么关联、在什么粒度下关联、什么场景下适用」，而非简单地把两张表 JOIN 起来。关联键未去重，可能导致行数膨胀、指标重复计算；关联路径或过滤条件选错，则可能混淆业务口径，例如将不同维度体系混用，或遗漏有效性过滤。每个指标声明统一的计算表达式、分子分母各自的来源表与过滤条件、可直接执行的标准 SQL 模板和生效状态。",
+    "id": "p-feb5acf8",
+    "level": "L2",
+    "lifecycle": "active",
+    "plain_summary": "跨多域大宽表语义层口径注册与防关联膨胀 SQL 建模模板，既统一团队指标定义，也让 Text-to-SQL 取数更准。",
+    "role": "离线数仓建模与语义层架构师",
+    "source_title": "让 Agent “看懂”业务数据：本体（Ontology）在搜索运营中的探索与实践",
+    "source_url": "https://tech.meituan.com/2026/12/10/Agent-Ontology-in-meituan.html",
+    "sub_tags": [
+      "指标体系与 OneData 治理"
+    ],
+    "template": "# 1. 业务实体与关系注册（按 摘要速查 -> 意图匹配 -> 按需加载 组织）\ndomain: {{domain_name}}\nentity_lineage: {{entity_chain}}\nrelation:\n  left_table: {{primary_table}}\n  right_table: {{dim_table}}\n  join_key: {{join_key}}\n  grain: {{target_grain}}\n  dedup_before_join: true\n  valid_constraint: \"{{valid_filter}}\"\n\n# 2. 标准指标与口径注册（声明分子分母独立计算规则与生效状态）\nmetric:\n  code: {{metric_code}}\n  status: ACTIVE\n  numerator_rule: \"{{numerator_expr}}\"\n  denominator_rule: \"{{denominator_expr}}\"\n\n# 3. 防行数膨胀与口径对齐的标准取数 SQL 骨架\nWITH base_fact AS (\n  SELECT\n    {{join_key}},\n    dt,\n    {{numerator_expr}} AS num_val,\n    {{denominator_expr}} AS den_val\n  FROM {{primary_table}}\n  WHERE dt = '{{biz_date}}'\n    AND ({{valid_filter}})\n  GROUP BY {{join_key}}, dt\n),\ndedup_dim AS (\n  -- 关联前强制按目标粒度 {{target_grain}} 去重，防止多对多 JOIN 引发指标翻倍\n  SELECT DISTINCT {{join_key}}\n  FROM {{dim_table}}\n  WHERE dt = '{{biz_date}}'\n)\nSELECT\n  f.dt,\n  SUM(f.num_val) AS numerator_total,\n  SUM(f.den_val) AS denominator_total,\n  CASE\n    WHEN SUM(f.den_val) = 0 THEN 0.0\n    ELSE CAST(SUM(f.num_val) AS DOUBLE) / SUM(f.den_val)\n  END AS {{metric_code}}\nFROM base_fact f\nINNER JOIN dedup_dim d\n  ON f.{{join_key}} = d.{{join_key}}\nGROUP BY f.dt;",
+    "title": "业务语义层指标口径注册与跨表防膨胀 SQL 建模模板",
+    "topic": "离线数仓建模与调优",
+    "tuning_tips": "实体抽象应沿着真实业务链路收敛边界，避免过粗抹平链路差异或过细引起维护膨胀；在 TB 级大表跨表关联前先按关联键预聚合降维以减轻 Shuffle 倾斜，并将高频指标固化为按需加载的只读定义文件，每次仅加载 1~2 个核心文件以控制上下文开销并提升 SQL 准确率。",
+    "use_case": "适用于日新增 TB 级、单表含上百字段且跨多数据域的离线数仓语义层建设或 Text-to-SQL 取数场景，解决表资产分散、同指标多口径打架以及跨表关联导致的重复计算问题。",
+    "variables": [
+      {
+        "description": "所属业务域名称，例如搜索运营域或经营分析域",
+        "name": "domain_name"
+      },
+      {
+        "description": "沿用户行为展开的核心实体血缘链路描述",
+        "name": "entity_chain"
+      },
+      {
+        "description": "主事实表全限定名，格式为库名加表名",
+        "name": "primary_table"
+      },
+      {
+        "description": "待关联的维表或下游实体表全限定名",
+        "name": "dim_table"
+      },
+      {
+        "description": "跨表关联使用的唯一主键或业务关联键字段名",
+        "name": "join_key"
+      },
+      {
+        "description": "关联与聚合必须对齐的数据粒度，如搜索请求级或商户天级",
+        "name": "target_grain"
+      },
+      {
+        "description": "业务有效性过滤条件 SQL 表达式，用于剔除无效或测试记录",
+        "name": "valid_filter"
+      },
+      {
+        "description": "在指标中心统一注册的指标英文标准编码",
+        "name": "metric_code"
+      },
+      {
+        "description": "分子聚合计算 SQL 表达式，如点击次数或有效订单求和",
+        "name": "numerator_expr"
+      },
+      {
+        "description": "分母聚合计算 SQL 表达式，如有效曝光或总请求数求和",
+        "name": "denominator_expr"
+      },
+      {
+        "description": "业务统计时间分区日期，标准格式为 YYYY-MM-DD",
+        "name": "biz_date"
+      }
+    ],
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W51"
+  },
+  {
+    "anti_pattern": "反模式是仅靠提示词软约束模型遵守计算规范，或在同一个推理上下文中让生成模型自我检查报告；同时在底层查询失败或局部数据降级后不留痕地输出看似完整的结论，导致数值幻觉、日期误判与口径漂移静默放行。",
+    "date": "2026-12-16",
+    "evidence_quote": "分析过程中每次查询结果/报告均会以文件形式存储进沙箱目录，状态清单文件（manifest.json）实时记录每条查询的执行状态。引入独立子 Agent，不接收生成侧的推理过程与结论，只读取落盘数据和报告，独立重算并核对数字、日期窗口、分组标准与指标口径。失败时列出具体问题，并直接触发最终门禁，拦截不合格报告，并返回分析 Agent 修改。",
+    "id": "p-30011599",
+    "level": "L2",
+    "lifecycle": "active",
+    "plain_summary": "自动化取数与异动归因的确定性门禁及独立复核清单，专门拦截大模型算错数、看错日期和降级隐瞒等静默故障。",
+    "role": "数据治理与分析质量保障工程师",
+    "source_title": "让 Agent “看懂”业务数据：本体（Ontology）在搜索运营中的探索与实践",
+    "source_url": "https://tech.meituan.com/2026/12/10/Agent-Ontology-in-meituan.html",
+    "sub_tags": [
+      "数据血缘、质量与 DQC"
+    ],
+    "template": "# 数据取数与异动归因确定性门禁及独立复核 Runbook（任务: {{task_id}}）\n\n## 阶段一：全程落盘与状态清单登记\n1. 结果落盘：所有取数 SQL 结果与中间报告统一写入沙箱目录 {{sandbox_dir}}/{{task_id}}/，禁止仅在内存或文本中口头汇总。\n2. 状态登记：每完成一条查询，立即由脚本向 {{sandbox_dir}}/{{task_id}}/manifest.json 追加状态记录：\n   {\"query_id\": \"<id>\", \"status\": \"SUCCESS|DEGRADED|FAILED\", \"row_count\": <n>, \"anchor_dt\": \"{{anchor_date}}\"}\n\n## 阶段二：五项确定性脚本硬门禁（任一不通过即拦截交付）\n- [门禁 1 状态完整性] 校验 manifest.json 与实际查询列表一致，严禁漏报 FAILED 或 DEGRADED 查询。\n- [门禁 2 日期与星期校准] 禁止模型推算日期；由确定性脚本基于 {{anchor_date}} 计算 {{compare_window}} 对比窗口并显式标注星期。\n- [门禁 3 指标脚本计算] 所有同比、环比、占比等派生指标必须由计算脚本读取落盘表生成，并校验分组维度 {{group_dims}} 与注册口径一致。\n- [门禁 4 报告数值溯源] 交付报告中的核心数值必须直接引用落盘表格结果，严禁手动填写或二次估算。\n- [门禁 5 降级与删减披露] 检查查询失败、数据降级与维度删减是否在报告显著位置如实披露，未披露则阻断发布。\n\n## 阶段三：上下文隔离的独立复核（超时阈值 {{verifier_timeout_sec}}s）\n1. 隔离输入：启动独立 Verifier，禁止传入分析侧推理过程与结论，仅提供 {{sandbox_dir}}/{{task_id}}/ 落盘数据与终稿。\n2. 独立重算：独立重算关键指标数值、{{anchor_date}} 及 {{compare_window}} 日期窗口、{{group_dims}} 分组标准与指标口径。\n3. 拦截闭环：若发现数值正确但归因逻辑矛盾或口径偏差，输出具体问题清单并打回分析侧重跑修正。",
+    "title": "数据取数与异动归因确定性门禁及独立复核 Runbook",
+    "topic": "数据治理与资产安全",
+    "tuning_tips": "建议将日期窗口推算、指标四则运算与状态登记全部下沉为确定性脚本工具，能用规则二元判定的门禁尽量不用大模型评分；独立复核阶段仅读取落盘数据与报告而不注入生成侧推理轨迹，既能防止错误惯性延续，又能有效压缩复核时的算力与 Token 耗时。",
+    "use_case": "适用于自动化取数报表、异动归因诊断流水线及定时数仓质量稽核场景，用于拦截大模型或自动化脚本在长链路分析中产生的数值幻觉、日期偏移及查询降级隐瞒风险。",
+    "variables": [
+      {
+        "description": "本次取数或异动归因分析任务的唯一标识编码",
+        "name": "task_id"
+      },
+      {
+        "description": "用于存储查询结果表格与状态清单的沙箱根目录路径",
+        "name": "sandbox_dir"
+      },
+      {
+        "description": "由调度或脚本计算生成的基准统计日期，格式 YYYY-MM-DD",
+        "name": "anchor_date"
+      },
+      {
+        "description": "用于异动对比的时间窗口周期，如周环比 7d 或月同比 30d",
+        "name": "compare_window"
+      },
+      {
+        "description": "本次分析强制校验一致性的分组聚合维度清单",
+        "name": "group_dims"
+      },
+      {
+        "description": "独立复核校验节点执行重算与核对的超时时间上限（单位秒）",
+        "name": "verifier_timeout_sec"
+      }
+    ],
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W51"
+  },
+  {
+    "anti_pattern": "反模式一：将在线 Serving、CDC 写入、Ad-hoc 与全量重算混跑在同一默认资源组，不设 min_cpu_percent 保底与 max_cpu_percent 硬上限，导致重算任务打满 BE CPU 拖垮线上接口；反模式二：先用离线 ETL 将 Iceberg 集市全量拷贝回 Doris 内表再做关联，产生冗余存储与同步延迟；反模式三：用层层嵌套的存储过程或巨型物化视图串联数十步复杂计算，缺少分步重试与可观测性（应改由 Temporal 等编排器分步驱动 SQL）。",
+    "date": "2026-12-16",
+    "evidence_quote": "Serving workloads for users and applications get a guaranteed CPU floor, pricing and ad hoc analysis have hard caps, and no single workload can monopolize the cluster.",
+    "id": "p-ed29d7db",
+    "level": "L3",
+    "lifecycle": "active",
+    "plain_summary": "Doris 4.0 单集群混部在线服务、重算任务与湖仓联邦的资源组隔离模板，小团队一套集群稳扛多类负载。",
+    "role": "OLAP 平台与实时数仓架构师",
+    "source_title": "From 10 Minutes to 75 Seconds: How Silpo Runs Real-Time Retail Pricing on Apache Doris",
+    "source_url": "https://doris.apache.org/blog/silpo-real-time-retail-pricing-apache-doris/",
+    "sub_tags": [
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "集群高可用、多活与灾备",
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "template": "-- 1. 创建在线服务负载组（配置 CPU 保底，保障 BI 与 API 稳定响应）\nCREATE WORKLOAD GROUP IF NOT EXISTS {{serving_group_name}}\nPROPERTIES (\n    \"min_cpu_percent\" = \"{{serving_min_cpu_pct}}\",\n    \"max_cpu_percent\" = \"{{serving_max_cpu_pct}}\",\n    \"max_concurrency\" = \"{{serving_max_concurrency}}\"\n);\n\n-- 2. 创建批量重算 / Ad-hoc 负载组（配置 CPU 硬上限与并发阈值，防止资源独占）\nCREATE WORKLOAD GROUP IF NOT EXISTS {{compute_group_name}}\nPROPERTIES (\n    \"min_cpu_percent\" = \"0%\",\n    \"max_cpu_percent\" = \"{{compute_max_cpu_pct}}\",\n    \"max_concurrency\" = \"{{compute_max_concurrency}}\"\n);\n\n-- 3. 注册 Iceberg Catalog，实现湖仓集市零搬迁原地联邦查询\nCREATE CATALOG IF NOT EXISTS {{iceberg_catalog_name}}\nPROPERTIES (\n    \"type\" = \"iceberg\",\n    \"iceberg.catalog.type\" = \"{{iceberg_metastore_type}}\",\n    \"warehouse\" = \"{{iceberg_warehouse_uri}}\"\n);\n\n-- 4. 绑定重算负载组，将 Doris 实时内表与 Iceberg 集市原地 JOIN 并写入结果表\nSET workload_group = '{{compute_group_name}}';\nINSERT INTO {{target_result_table}}\nSELECT\n    rt.{{join_key_col}}\n    -- 在此补充 Doris 实时明细字段与 Iceberg 集市维度计算逻辑\nFROM {{doris_realtime_table}} AS rt\nINNER JOIN {{iceberg_catalog_name}}.{{iceberg_db}}.{{iceberg_mart_table}} AS mart\n    ON rt.{{join_key_col}} = mart.{{join_key_col}};",
+    "title": "Apache Doris 4.0 混合负载资源隔离与 Iceberg 联邦计算模板",
+    "topic": "OLAP 引擎与查询加速",
+    "tuning_tips": "1. 硬件与隔离基线：参考 Silpo 生产实践（3 FE 8C32G + 6 BE 8C64G，共 48 vCPU / ~370 GB 内存承载 6 类负载与 8 个 Workload Group），新增业务接入共用集群前必须先划定独立负载组并压测验证；2. 负载组配额调优：面向用户/API 的 Serving 组务必设置 min_cpu_percent 保底（如 30%~50%），将重算与 Ad-hoc 组的 max_cpu_percent 严格限制在 40%~60% 并收紧 max_concurrency；3. 联邦查询加速：大表关联时优先将高变更明细表置于 Doris 内表、低频聚合集市保留在 Iceberg，并确保连接键类型一致以减少跨节点 Shuffle。",
+    "use_case": "适用于在单套 Apache Doris 4.0 集群上同时承载高优先级在线 Serving/BI 网关、全量近实时重算（如千万级价格单元重算）、Ad-hoc 探查与数据目录检索的多负载混部及湖仓原地联邦关联场景。",
+    "variables": [
+      {
+        "description": "在线服务与 BI 查询专用 Workload Group 名称（如 wg_serving）",
+        "name": "serving_group_name"
+      },
+      {
+        "description": "在线服务负载组保底 CPU 百分比（如 40%）",
+        "name": "serving_min_cpu_pct"
+      },
+      {
+        "description": "在线服务负载组 CPU 硬上限百分比（如 80%）",
+        "name": "serving_max_cpu_pct"
+      },
+      {
+        "description": "在线服务负载组最大并发查询数限制",
+        "name": "serving_max_concurrency"
+      },
+      {
+        "description": "近实时重算或 Ad-hoc 分析专用 Workload Group 名称（如 wg_pricing_batch）",
+        "name": "compute_group_name"
+      },
+      {
+        "description": "重算与 Ad-hoc 负载组 CPU 硬上限百分比（防止打满集群）",
+        "name": "compute_max_cpu_pct"
+      },
+      {
+        "description": "重算与 Ad-hoc 负载组最大并发查询数限制",
+        "name": "compute_max_concurrency"
+      },
+      {
+        "description": "Doris 对接外部 Iceberg 湖仓的 Catalog 名称",
+        "name": "iceberg_catalog_name"
+      },
+      {
+        "description": "Iceberg 元数据目录类型（如 hms、rest 或 glue）",
+        "name": "iceberg_metastore_type"
+      },
+      {
+        "description": "Iceberg 湖仓存储根路径（如 s3://bucket/warehouse）",
+        "name": "iceberg_warehouse_uri"
+      },
+      {
+        "description": "联邦重算输出的目标 Doris 结果表全名（库名.表名）",
+        "name": "target_result_table"
+      },
+      {
+        "description": "Doris 实时表与 Iceberg 集市表的关联主键列名",
+        "name": "join_key_col"
+      },
+      {
+        "description": "Flink 实时写入的 Doris 内部实时表全名（库名.表名）",
+        "name": "doris_realtime_table"
+      },
+      {
+        "description": "Iceberg 湖仓中存放集市表的数据库名",
+        "name": "iceberg_db"
+      },
+      {
+        "description": "无需搬迁即可原地关联的 Iceberg 集市表名",
+        "name": "iceberg_mart_table"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W51"
+  },
+  {
+    "anti_pattern": "反模式一：仅依赖 Kafka Connect 默认至少一次语义写入，缺少 2PC 与细粒度 Checkpoint 容错恢复，故障重放易导致重复或状态不一致；反模式二：关闭 strict_mode，导致源端字段类型转换失败时被静默写入 NULL 脏数据，污染下游核心价格或账务计算；反模式三：在高频更新表上使用 Merge-on-Read 而未开启 Merge-on-Write，导致下游全量重算读取时出现严重的读放大与延迟抖动。",
+    "date": "2026-12-16",
+    "evidence_quote": "Strict mode is enabled, so rows that fail type conversion are filtered out rather than written as NULL values.",
+    "id": "p-88dfb3fe",
+    "level": "L3",
+    "lifecycle": "active",
+    "plain_summary": "Flink 两阶段提交精准一次写入 Doris 主键表（MoW）的实时同步模板，保证高频变价与订单更新不丢不重。",
+    "role": "Flink 实时计算与数仓入湖研发工程师",
+    "source_title": "From 10 Minutes to 75 Seconds: How Silpo Runs Real-Time Retail Pricing on Apache Doris",
+    "source_url": "https://doris.apache.org/blog/silpo-real-time-retail-pricing-apache-doris/",
+    "sub_tags": [
+      "Flink 状态、Checkpoint 与反压",
+      "实时数仓与维表关联",
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "template": "-- 1. Doris 端：创建 Unique Key (Merge-on-Write) 表，确保写入即覆盖，查询直读最新状态\nCREATE TABLE IF NOT EXISTS {{doris_db}}.{{doris_table}} (\n    {{primary_key_col}} VARCHAR(128) NOT NULL COMMENT '业务主键',\n    `payload_val` DECIMAL(18, 4) COMMENT '实时业务指标值',\n    `updated_at` DATETIME NOT NULL COMMENT '源端变更时间'\n)\nUNIQUE KEY({{primary_key_col}})\nDISTRIBUTED BY HASH({{bucket_key_col}}) BUCKETS {{bucket_num}}\nPROPERTIES (\n    \"replication_num\" = \"{{replication_num}}\",\n    \"enable_unique_key_merge_on_write\" = \"true\"\n);\n\n-- 2. Flink SQL 端：开启 Checkpoint 与两阶段提交 (2PC) + Strict Mode 严格类型校验\nSET 'execution.checkpointing.mode' = 'EXACTLY_ONCE';\nSET 'execution.checkpointing.interval' = '{{checkpoint_interval_ms}}ms';\n\nCREATE TABLE doris_sink_table (\n    {{primary_key_col}} STRING,\n    payload_val DECIMAL(18, 4),\n    updated_at TIMESTAMP(3),\n    PRIMARY KEY ({{primary_key_col}}) NOT ENFORCED\n) WITH (\n    'connector' = 'doris',\n    'fenodes' = '{{doris_fe_nodes}}',\n    'table.identifier' = '{{doris_db}}.{{doris_table}}',\n    'username' = '{{doris_user}}',\n    'password' = '{{doris_password}}',\n    'sink.label-prefix' = '{{label_prefix}}',\n    'sink.enable-2pc' = 'true',\n    'sink.buffer-flush.max-rows' = '{{flush_max_rows}}',\n    'sink.properties.format' = 'json',\n    'sink.properties.read_json_by_line' = 'true',\n    'sink.properties.strict_mode' = 'true'\n);\n\nINSERT INTO doris_sink_table\nSELECT {{primary_key_col}}, payload_val, updated_at\nFROM {{flink_source_table}};",
+    "title": "Flink 2PC Exactly-Once 写入 Doris Unique Key (MoW) 实时同步模板",
+    "topic": "Flink 实时计算与流批一体",
+    "tuning_tips": "1. 2PC 与 Checkpoint 对齐：开启 sink.enable-2pc 后数据需等待 Checkpoint 完成才正式提交可见，建议根据下游重算周期将 checkpoint_interval_ms 设为 10000~60000，并确保 Doris BE 事务超时大于 Checkpoint 最大耗时；2. 多流并发控制：当集群同时承载数十条 CDC 流（如 Silpo 59 条流）时，应合理调大 flush_max_rows 并控制并行度，避免高频小批次产生过多 Tablet 版本引发 Compaction 积压；3. 严格模式监控：开启 strict_mode 后需监控过滤行数指标，防止上游 Schema 变更导致数据被静默过滤却无告警。",
+    "use_case": "适用于零售实时定价、电商库存或高频订单状态变更等绝不允许漏掉单条变更、且下游需随时读取最新全量状态的多条 CDC 流近实时入仓场景。",
+    "variables": [
+      {
+        "description": "目标 Doris 数据库名",
+        "name": "doris_db"
+      },
+      {
+        "description": "目标 Doris Unique Key 表名",
+        "name": "doris_table"
+      },
+      {
+        "description": "业务单一主键列名（联合主键需扩展列定义及 UNIQUE KEY）",
+        "name": "primary_key_col"
+      },
+      {
+        "description": "Doris 分桶键列名（建议选择高基数主键或高频关联键）",
+        "name": "bucket_key_col"
+      },
+      {
+        "description": "Doris 分桶数（按单表数据量规划或填 AUTO）",
+        "name": "bucket_num"
+      },
+      {
+        "description": "Doris 表副本数（生产高可用集群通常设为 3）",
+        "name": "replication_num"
+      },
+      {
+        "description": "Flink Checkpoint 间隔毫秒数（决定 2PC 提交可见延迟）",
+        "name": "checkpoint_interval_ms"
+      },
+      {
+        "description": "Doris FE HTTP 节点地址列表（如 host1:8030,host2:8030）",
+        "name": "doris_fe_nodes"
+      },
+      {
+        "description": "具备目标表写入权限的 Doris 用户名",
+        "name": "doris_user"
+      },
+      {
+        "description": "对应 Doris 用户的访问密码（生产建议通过密钥引用注入）",
+        "name": "doris_password"
+      },
+      {
+        "description": "Stream Load 2PC 事务标签前缀（需保证跨任务全局唯一）",
+        "name": "label_prefix"
+      },
+      {
+        "description": "单批 Stream Load 缓冲触发最大行数（如 100000）",
+        "name": "flush_max_rows"
+      },
+      {
+        "description": "Flink 上游 Kafka 或 CDC 源表名称",
+        "name": "flink_source_table"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W51"
+  },
+  {
+    "anti_pattern": "将所有动态字段直接塞入未做类型约束的 JSON/String 大字段中解析，或直接把各租户海量原始属性名映射为 VARIANT 子列导致子列数爆炸；分桶仅按租户与对象类型分布导致大对象单 Tablet 数据倾斜，或使用非 2 的幂次分桶引发哈希分布不均与全节点查询扇出。",
+    "date": "2026-12-16",
+    "evidence_quote": "VARIANT can match column names by pattern, assign types to the matched sub-paths, and materialize those sub-paths in the backend as regular columns, which can also carry inverted indexes.",
+    "id": "p-6a0f02a8",
+    "level": "L2",
+    "lifecycle": "active",
+    "plain_summary": "Doris 多租户 VARIANT 动态列建表与分桶扇出控制模板，适配千级自定义属性下的万级并发检索与分析。",
+    "role": "OLAP 引擎架构师与多租户数据建模工程师",
+    "source_title": "One Engine for Search and Analytical Queries: How HubSpot Runs Apache Doris Across 33 Clusters",
+    "source_url": "https://doris.apache.org/blog/hubspot-apache-doris-search-analytics/",
+    "sub_tags": [
+      "存算分离与云原生调度",
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "template": "-- 1. 基于 VARIANT 槽位映射与扇出控制的多租户对象建表模板\nCREATE TABLE IF NOT EXISTS {{table_name}} (\n    `portalId`      BIGINT NOT NULL COMMENT '租户唯一标识',\n    `objectTypeId`  VARCHAR(32) NOT NULL COMMENT '对象类型标识',\n    `objectIdHash`  INT NOT NULL COMMENT '应用层基于 objectId 计算的分片哈希',\n    `objectId`      BIGINT NOT NULL COMMENT '对象实例幂等主键',\n    `properties`    VARIANT<\n        MATCH_NAME_GLOB 'boolean_*'     : BOOLEAN,\n        MATCH_NAME_GLOB 'datetime_*'    : BIGINT,\n        MATCH_NAME_GLOB 'enum_*_raw'    : ARRAY<TEXT>,\n        MATCH_NAME_GLOB 'number_*'      : DECIMAL(38, 10),\n        MATCH_NAME_GLOB 'numberArray_*' : ARRAY<DECIMAL(38, 10)>,\n        MATCH_NAME_GLOB 'string_*_raw'  : TEXT,\n        MATCH_NAME_GLOB 'phone_*'       : TEXT,\n        PROPERTIES(\n            'variant_max_subcolumns_count' = '{{max_subcolumns}}',\n            'variant_enable_typed_paths_to_sparse' = 'false'\n        )\n    > COMMENT '按数据类型编码规范化后的动态属性槽位',\n    INDEX idx_string_norm (`properties`) USING INVERTED PROPERTIES(\n        'support_phrase' = 'true',\n        'field_pattern'  = 'string_*_norm',\n        'analyzer'       = 'standard_normalized'\n    ),\n    INDEX idx_phone_ngram (`properties`) USING INVERTED PROPERTIES(\n        'support_phrase' = 'true',\n        'field_pattern'  = 'phone_*',\n        'analyzer'       = 'normalized_edge_ngram_phone_number'\n    ),\n    INDEX idx_number_array (`properties`) USING INVERTED PROPERTIES(\n        'field_pattern'  = 'numberArray_*'\n    )\n)\nENGINE = OLAP\nUNIQUE KEY(`portalId`, `objectTypeId`, `objectIdHash`, `objectId`)\nDISTRIBUTED BY HASH(`portalId`, `objectTypeId`, `objectIdHash`) BUCKETS {{bucket_count}}\nPROPERTIES (\n    'enable_unique_key_merge_on_write' = 'true'\n);\n\n-- 2. 应用层结合 Hash 剪枝与显式类型转换的检索分析查询骨架\nSELECT\n    CAST(properties['string_1_raw'] AS TEXT) AS group_key,\n    COUNT(DISTINCT objectId) AS item_cnt,\n    SUM(CAST(properties['number_1'] AS DECIMAL(38, 10))) AS metric_sum\nFROM {{table_name}}\nWHERE portalId = {{tenant_id}}\n  AND objectTypeId = '0-1'\n  AND objectIdHash IN ({{hash_bucket_filter}})\n  AND CAST(properties['string_2_norm'] AS TEXT) MATCH_PHRASE 'acme'\nGROUP BY group_key\nORDER BY item_cnt DESC\nLIMIT 100;",
+    "title": "Apache Doris 多租户 VARIANT 动态列与分片扇出控制建表模板",
+    "topic": "OLAP 引擎与查询加速",
+    "tuning_tips": "分桶数 bucket_count 必须取 2 的幂次方（如 128、256）以减少哈希碰撞并保证数据均匀分布；小表与大表按属性列数拆表隔离；结合业务写入量与数据规模在应用层为不同对象分配不同数量的分片哈希，查询时显式传入 objectIdHash 列表将执行片段精确收敛至目标 BE 节点，大幅降低高 QPS 下的 CPU 与 RPC 开销；对高频访问的宽表建议将 max_subcolumns 设为高于实际槽位上限（如 50000）以确保全部子路径物化为列。",
+    "use_case": "适用于 SaaS/CRM 多租户场景下存在数千个自定义属性、需同时支撑万级 QPS 全文搜索与多表关联分析的 Apache Doris 宽表建模与查询优化。",
+    "variables": [
+      {
+        "description": "目标多租户宽表的完整表名（含库名可选）",
+        "name": "table_name"
+      },
+      {
+        "description": "VARIANT 允许物化为独立列的最大子列数上限（如 50000）",
+        "name": "max_subcolumns"
+      },
+      {
+        "description": "HASH 分桶数，必须为 2 的幂次方（如 128 或 256）",
+        "name": "bucket_count"
+      },
+      {
+        "description": "查询条件中指定的目标租户 ID（portalId）",
+        "name": "tenant_id"
+      },
+      {
+        "description": "应用层依据对象数据量下发的分片哈希值列表（如 0 或 0,1,2）",
+        "name": "hash_bucket_filter"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W51"
+  },
+  {
+    "anti_pattern": "常见反模式是跳过高层模型设计与总线矩阵，拿到新指标需求后直接在原有明细表上“来一个需求加一个维度字段”或新建孤立宽表（即烟囱式开发）。在百级以上指标规模下，频繁修改基础层表结构会引发下游几十条汇总链路级联重刷，且同一业务指标在不同需求表里各自实现，导致口径不可信、检索无从下手；反之，若不加筛选地将所有临时字段塞入基础层，也会造成存储膨胀与边界交叉耦合。",
+    "date": "2026-12-16",
+    "evidence_quote": "首先，通过高层模型设计，将业务指标结构化拆解为原子指标/计算指标+限定条件的组合方式，并将其归属到特定的业务过程和主题下，完成业务指标的计划化定义；其次，基于高层模型设计自动生产详细的物理模型设计……基于总线矩阵确定物理模型的一致性维度，不是基于需求来添加维度，后期如果因需求变动而频繁调整基础模型，这样会导致基础模型复用性差，而是在模型生产之初，一次性完成维度的设计和生产。",
+    "id": "p-127f657a",
+    "level": "L2",
+    "lifecycle": "classic",
+    "plain_summary": "专治需求直接写SQL导致的烟囱式重复开发，用指标结构化拆解与总线矩阵一次性锁定物理表结构，避免后期频繁返工。",
+    "role": "离线数仓建模与数据架构工程师",
+    "source_title": "美团技术团队：数据治理一体化实践之体系化建模",
+    "source_url": "https://tech.meituan.com/2022/02/24/Systematic-Modeling-Of-Data-Development-And-Governance-Integration-Practice.html",
+    "sub_tags": [
+      "维度建模与数仓分层",
+      "指标体系与 OneData 治理"
+    ],
+    "template": "-- ===================================================================\n-- 1. 高层模型结构化定义（先定主题归属与口径，再生成物理 DDL）\n-- 主题域: {{subject_domain}} | 业务过程: {{biz_process}} | 粒度: {{grain_desc}}\n-- ===================================================================\n\n-- 2. 元数据驱动的物理表 DDL（按“层级_主题域_业务过程”自动命名并挂载资产）\nCREATE TABLE IF NOT EXISTS {{layer_code}}_{{subject_domain}}_{{biz_process}}_f (\n    -- [一致性维度] 基于总线矩阵在建表之初一次性设计与固化，禁止按零散需求反复加列\n    {{bus_matrix_dims}},\n    -- [基础事实字段] 由业务过程快照表决定，支撑原子指标（实体字段+聚合算子）与计算指标四则运算\n    {{base_fact_cols}},\n    -- [衍生事实标签] 由衍生指标的“限定条件”转化而来，沉淀为可复用的逻辑标签\n    {{condition_tag_cols}}\n)\nCOMMENT '体系化建模事实表-主题:{{subject_domain}}-业务过程:{{biz_process}}-粒度:{{grain_desc}}'\nPARTITIONED BY (dt STRING COMMENT '日期分区');\n\n-- 3. 中间层/应用层衍生指标加工骨架（时间周期 + 限定条件 + 原子/计算指标）\nSELECT\n    dt,\n    {{derived_metric_expr}} AS derived_metric_val\nFROM {{layer_code}}_{{subject_domain}}_{{biz_process}}_f\nWHERE dt = {{partition_val}}\nGROUP BY dt;",
+    "title": "体系化结构指标拆解与基础事实层（B3）建模模板",
+    "topic": "离线数仓建模与调优",
+    "tuning_tips": "模型边界调优核心在于“下沉深度”与“预汇总范围”的权衡：1. 原子与计算指标逻辑应尽量下沉至基础事实层（B3），把计算指标归属到时间顺序靠后或相关性最强的业务过程，避免各应用层重复写四则运算；2. 总线矩阵一致性维度在建表之初应一次性覆盖核心分析视角，维度挂载过少会导致后期频繁改表重导，挂载过多无用稀疏维度则会拉长 B3 大表关联构建耗时；3. 中间汇总层（B2/B1）应基于稳定高频的分析与上卷需求做预计算，避免把长尾临时衍生指标全量固化到汇总层占用大量存储与调度资源。",
+    "use_case": "适用于日订单千万级、跨10余个业务主题且存在上百个原子/计算指标的中大型离线数仓建设场景。当业务频繁提出新报表或即席分析需求（不固定维度的临时查数），若直接面向需求堆砌宽表会导致基础事实层（B3，星型明细层）反复改表与口径打架时，应先套用本模板完成高层逻辑定义与总线矩阵（主题域与维度对照表）挂载，再生成物理 DDL（建表定义语句）。",
+    "variables": [
+      {
+        "description": "数仓层级编码，基础明细层填 b3，多维汇总层填 b2 或 b1，需与数仓分层规范严格对应。",
+        "name": "layer_code"
+      },
+      {
+        "description": "所属主题域英文缩写（如 trade 或 delivery），按稳定的业务分析领域划分，不随临时需求改变。",
+        "name": "subject_domain"
+      },
+      {
+        "description": "业务过程英文名（如 order_finish），对应实际业务流转环节，计算指标需归属到顺序靠后或相关性最强的过程。",
+        "name": "biz_process"
+      },
+      {
+        "description": "物理事实表的明细粒度说明（如“每笔已完成配送订单一行”），用于约束主键唯一性与聚合边界。",
+        "name": "grain_desc"
+      },
+      {
+        "description": "依据总线矩阵一次性设计的物理表一致性维度字段定义列表（如 city_id BIGINT, rider_id BIGINT）。",
+        "name": "bus_matrix_dims"
+      },
+      {
+        "description": "由对应业务过程快照表生成的基础事实物理字段定义（如 order_amt DECIMAL(18,2)），供原子或计算指标聚合使用。",
+        "name": "base_fact_cols"
+      },
+      {
+        "description": "将衍生指标“限定条件”转化后的逻辑标签字段定义（如 is_timeout TINYINT），下沉至事实表供上层过滤复用。",
+        "name": "condition_tag_cols"
+      },
+      {
+        "description": "中间层或应用层衍生指标计算表达式（如 SUM(IF(is_timeout = 1, order_amt, 0))），勿直接污染基础事实表结构。",
+        "name": "derived_metric_expr"
+      },
+      {
+        "description": "用于筛选基础事实表数据的业务日期分区值（如 '2022-02-24'），作为衍生指标时间周期统计的基准窗口。",
+        "name": "partition_val"
+      }
+    ],
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W51"
+  },
+  {
+    "anti_pattern": "常见反模式是只靠 DDL 建表规范与人工肉眼走查 SQL，忽略了“建表对但加工逻辑写错”的盲区。例如码值枚举在代码里硬编码拼错导致业务误读、关联维度表未去重引发主键重复翻倍、脚本只支持 T+1（次日调度补数）而缺少批量重导与全量重导分支，一旦线上历史数据回溯就会产生脏数据或直接触发无分区全表扫描拖垮集群。",
+    "date": "2026-12-16",
+    "evidence_quote": "具体卡点验证包括四类：相同指标不同出处的数据一致性验证，将来自不同出处的相同指标上卷到相同维度，它们具有相同的数值；业务定义与具体实现的一致性验证，此类验证主要针对码值类字段，具体数值必须与其对应的业务定义一致；研发合规的约束类验证，例如，主键必须唯一、全表扫描、代码流程分支覆盖（T+1重导、批量重导、全量重导）；变更时的级联影响，包括下游的生产任务影响和消费任务影响。",
+    "id": "p-4b807135",
+    "level": "L2",
+    "lifecycle": "classic",
+    "plain_summary": "专治表结构规范但加工SQL写歪的问题，在上线前用四类自动化卡点拦截口径不一致、漏写重导分支与全表扫描风险。",
+    "role": "数据治理工程师与数仓开发负责人",
+    "source_title": "美团技术团队：数据治理一体化实践之体系化建模",
+    "source_url": "https://tech.meituan.com/2022/02/24/Systematic-Modeling-Of-Data-Development-And-Governance-Integration-Practice.html",
+    "sub_tags": [
+      "数据安全、脱敏与合规"
+    ],
+    "template": "-- ===================================================================\n-- 数仓模型上线前 DML 一致性与研发合规四维卡点核查模板\n-- 目标物理表: {{target_table}} | 验证分区: {{check_partition_val}}\n-- ===================================================================\n\n-- [卡点 1] 相同指标不同出处的数据一致性验证（上卷至相同维度后数值必须一致）\nSELECT\n    COALESCE(a.{{rollup_dim_col}}, b.{{rollup_dim_col}}) AS dim_key,\n    a.metric_val AS target_val,\n    b.metric_val AS ref_val\nFROM (\n    SELECT {{rollup_dim_col}}, SUM({{compare_metric_col}}) AS metric_val\n    FROM {{target_table}}\n    WHERE {{partition_col}} = {{check_partition_val}}\n    GROUP BY {{rollup_dim_col}}\n) a\nFULL OUTER JOIN (\n    SELECT {{rollup_dim_col}}, SUM({{compare_metric_col}}) AS metric_val\n    FROM {{ref_source_table}}\n    WHERE {{partition_col}} = {{check_partition_val}}\n    GROUP BY {{rollup_dim_col}}\n) b ON a.{{rollup_dim_col}} = b.{{rollup_dim_col}}\nWHERE COALESCE(a.metric_val, 0) <> COALESCE(b.metric_val, 0);\n\n-- [卡点 2] 业务定义与实现一致性验证（码值类字段不得出现字典未定义枚举）\nSELECT {{code_mapping_col}}, COUNT(1) AS invalid_cnt\nFROM {{target_table}}\nWHERE {{partition_col}} = {{check_partition_val}}\n  AND ({{code_mapping_col}} IS NULL OR {{code_mapping_col}} NOT IN ({{allowed_code_values}}))\nGROUP BY {{code_mapping_col}};\n\n-- [卡点 3] 研发合规约束类验证\n-- 3.1 主键唯一性校验（返回非空即存在粒度膨胀，阻断上线）\nSELECT {{primary_key_cols}}, COUNT(1) AS dup_cnt\nFROM {{target_table}}\nWHERE {{partition_col}} = {{check_partition_val}}\nGROUP BY {{primary_key_cols}}\nHAVING COUNT(1) > 1;\n-- 3.2 静态规则与分支检查清单（发布前人工/平台门禁逐项勾选）：\n--   [ ] 已强制使用分区字段 {{partition_col}} 过滤，无全表扫描风险\n--   [ ] 代码流程已完整覆盖三类重导分支：T+1重导、批量重导、全量重导\n\n-- [卡点 4] 变更级联影响评估清单（修改 {{target_table}} 前确认）：\n--   [ ] 下游生产任务影响：已通知关联中间汇总层与依赖调度任务负责人\n--   [ ] 下游消费任务影响：已核对数据地图与“零SQL”自助报表看板指标兼容性",
+    "title": "数仓模型上线前 DML 一致性与研发合规四维卡点模板",
+    "topic": "数据治理与资产安全",
+    "tuning_tips": "上线卡点力度需按表层级与业务影响面分级权衡：1. 对接千万级订单核心主题或自助取数底座的表，四类卡点均应设为阻断级，尤其主键唯一性与全表扫描拦截能避免集群算力被单条坏 SQL 耗尽，但全量重导分支覆盖校验会略微拉长研发自测周期；2. 对接中间汇总层由配置化自动生成 DML 的任务，可侧重跨出处指标上卷一致性与下游消费级联影响评估；3. 跨表对账抽样分区范围调大可提高异常检出率，但会增加上线前校验作业的计算耗时，建议日常取最近 1~3 个核心业务分区做阻断验证。",
+    "use_case": "适用于日产千万级明细数据且下游报表与自助分析（零 SQL 拖拽取数）高度依赖底座数据可信度的数仓上线评审环节。当仅靠人工 Code Review 难以校验 DML（数据加工操作语句）是否与高层指标定义一致、或历史重跑常因漏写批量重导分支而破坏数据时，在任务发布前强制运行本卡点检查清单。",
+    "variables": [
+      {
+        "description": "待上线或变更的目标物理表全名（库名.表名），需已完成资产目录挂载与数据字典生成。",
+        "name": "target_table"
+      },
+      {
+        "description": "相同指标的另一权威出处对照表全名（库名.表名），用于跨出处上卷一致性对账。",
+        "name": "ref_source_table"
+      },
+      {
+        "description": "跨出处对账时共同上卷对齐的单一公共一致性维度字段名（如 city_id），需确保两表该字段语义一致。",
+        "name": "rollup_dim_col"
+      },
+      {
+        "description": "待校验的核心数值指标字段名（如 finish_order_cnt），用于比对不同出处聚合结果是否相等。",
+        "name": "compare_metric_col"
+      },
+      {
+        "description": "受业务定义强约束的码值类字段名（如 order_status），用于校验实际落库值未偏离口径。",
+        "name": "code_mapping_col"
+      },
+      {
+        "description": "元数据字典中登记的合法码值枚举列表（如 '10', '20', '30'），出现范围外取值即判定异常。",
+        "name": "allowed_code_values"
+      },
+      {
+        "description": "目标表事实粒度对应的主键字段组合（如 order_id 或 dt, order_id），用于校验主键唯一性。",
+        "name": "primary_key_cols"
+      },
+      {
+        "description": "目标表的分区裁剪字段名（如 dt），用于卡点检查并拦截无条件全表扫描风险。",
+        "name": "partition_col"
+      },
+      {
+        "description": "上线前执行卡点验证的目标分区取值（如 '2022-02-24'），建议选取最近核心业务分区核验。",
+        "name": "check_partition_val"
+      }
+    ],
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W51"
+  },
+  {
+    "anti_pattern": "常见反模式是 Case By Case（一事一议）的烟囱式开发：每个新需求都直接从原始消息队列或 DB Binlog 包拉取全量流，各自重复编写清洗、过滤与扩维代码；或在同一数据源上每新增一条指标 SQL 就单独启动一条实时流作业。当业务量级与需求数快速上升后，会引发“谁开发谁运维”、同一数据源被重复读取、计算资源成本急速膨胀的后果；而另一极端则是模仿离线数仓切分过多实时层次，导致端到端延迟恶化，无法满足实时场景时效要求。",
+    "date": "2026-12-16",
+    "evidence_quote": "首先数据建设的层次化要先建出来，先搭框架，然后定规范，每一层加工到什么程度，每一层用什么样的方式，当规范定义出来后，便于在生产上进行标准化的加工。由于要保证时效性，设计的时候，层次不能太多，对于实时性要求比较高的场景，基本可以走上图左侧的数据流，对于批量处理的需求，可以从实时明细层导入到实时OLAP引擎里，基于OLAP引擎自身的计算和查询能力进行快速的回撤计算",
+    "id": "p-2d283279",
+    "level": "L2",
+    "lifecycle": "classic",
+    "plain_summary": "专治烟囱式实时开发导致的重复读源与资源暴涨，通过 IDL 实时明细层沉淀、流批分流与同流动态指标，以空间换时间降本提效。",
+    "role": "实时数仓架构师与 Flink 平台研发工程师",
+    "source_title": "美团外卖实时数仓建设实践 | 美团 · 技术团队",
+    "source_url": "https://tech.meituan.com/2021/08/26/Data-Warehouse-in-meituan-waimai.html",
+    "sub_tags": [
+      "实时数仓与维表关联",
+      "维度建模与数仓分层",
+      "集群高可用、多活与灾备"
+    ],
+    "template": "# 实时数仓流批结合建设与平台治理落地清单（主题域：{{domain_topic}}）\n\n## 第一步：数据源分类解构（严禁下游直连原始混合包）\n1. 日志类数据源（{{raw_mq_source}}）：数据量大、半结构化、1->n 分叉消费，统一采集分发，禁止所有下游直接从树根检索全量原始埋点。\n2. 业务类数据源（DB Binlog）：按业务表从 DB 混合包中解构还原，避免单一表需求拉取整库流。\n\n## 第二步：建设统一实时明细层 IDL（{{idl_topic}}）\n1. 组件化沉淀：将清洗、过滤、合流、扩维、转换、加密封装为标准基础组件；特殊转换逻辑通过 Java/Python 自定义组件扩展。\n2. 适度冗余策略：实时数据不存长周期历史，可在 IDL 层冗余常用下游字段，以空间换时间消除重复清洗与扩维作业。\n\n## 第三步：场景化流批分流路由\n- [路径 A：实时流计算] 适用于生产监控、实时大屏、C 端实时特征等高时效场景，直接消费 {{idl_topic}}，经 Flink/Storm 按 {{log_window_minutes}} 分钟窗口或当前状态输出汇总层。\n- [路径 B：实时 OLAP] 适用于多表业务集成、状态多变需回撤计算的业务分析场景，将 {{idl_topic}} 稳定写入 {{olap_engine}} 基础层，利用其自带存储与计算能力完成聚合与回撤。\n\n## 第四步：同源多指标 SQL 动态复用\n- 对接统一指标口径（原子指标、派生指标、维度与窗口配置），将同源多条 SQL 逻辑适配至同一条基础数据流下，支持不停服动态新增指标，禁止一 SQL 启一作业。\n\n## 第五步：极简 SLA 监控埋点与上报\n- 在关键作业输出点植入极简业务时间埋点（避免重埋点拖垮大流量吞吐），统一上报至 {{sla_endpoint}}，同时统计端到端链路 SLA 与单作业生产效率 SLA。",
+    "title": "流批结合实时数仓分层治理与数据源分流落地规范模板",
+    "topic": "Flink 实时计算与流批一体",
+    "tuning_tips": "1. 实时分层深度权衡：为保证端到端低延迟，实时分层不宜过深，通常收口至“数据源 -> IDL（统一实时明细层）-> 汇总层”；层数调少能直接降低链路延迟，但需要在 IDL 层做适度字段冗余来兼容不同下游，代价是消息队列与基础加工带宽开销略增。2. 时间窗口与状态内存权衡：日志类实时特征或大屏窗口（如 5min、10min）调大能平滑抖动并覆盖更长周期，但会成倍推高流算子状态内存与计算资源需求；涉及复杂多表关联与回撤的业务应果断分流至带存储的 OLAP 引擎。3. SLA 埋点开销控制：在超大吞吐流上埋点字段调多会消耗额外序列化与网络资源，必须只保留必要时间戳与作业标识。",
+    "use_case": "适用于业务度过早期探索期、实时大屏监控、C 端推荐特征与运营交易分析需求并发激增的中大型数据团队。当各业务线各自直连 Kafka 日志或 DB Binlog（数据库变更日志）导致作业难以统一运维、集群资源成本失控时，套用本规范建设 IDL（统一实时明细层）并实施流批分流与同源动态指标计算；需结合实时流吞吐量级与延迟 SLA（服务等级协议指标）要求，权衡明细层字段冗余度、流计算窗口大小与埋点采集粒度。",
+    "variables": [
+      {
+        "description": "实时数仓建设的业务主题域名称，如订单域或用户行为域",
+        "name": "domain_topic"
+      },
+      {
+        "description": "上游原始日志或 Binlog 统一采集的消息队列主题名称",
+        "name": "raw_mq_source"
+      },
+      {
+        "description": "经过统一清洗、过滤、扩维后沉淀的 IDL 实时明细层主题名称",
+        "name": "idl_topic"
+      },
+      {
+        "description": "日志类实时监控或特征计算的滚动/滑动窗口分钟数，如 5 或 10",
+        "name": "log_window_minutes"
+      },
+      {
+        "description": "承接业务类回撤与批量分析的实时 OLAP 引擎名称，如 Doris",
+        "name": "olap_engine"
+      },
+      {
+        "description": "接收作业及端到端 SLA 埋点数据的统一监控上报接口地址",
+        "name": "sla_endpoint"
+      }
+    ],
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W51"
+  },
+  {
+    "anti_pattern": "常见反模式是仅凭单一指标（如只看表存储大小或只看下游任务数）或长期靠研发主管经验手工圈定核心表，且产出的等级结果不经抽样验证直接全量绑定强制告警。这会导致高热度但下游任务少的看板底表漏配 SLA，而大量历史冗余中间表占用 DQC 计算与值班排查资源，在千表级规模下引发“重要度失真”和告警疲劳。",
+    "date": "2026-12-16",
+    "evidence_quote": "根据实际数据开发中经验可知，影响数据表重要程度主要有以下几个关键因素：下游类型：决定下游资产重要程度，下游资产类型一般有ETL任务和数据产品两类，ETL任务及数据产品又根据重要度分为普通型及VIP型。下游数量：决定是否是关键节点，对下游生产的影响范围，下游数量越多表明影响范围越大。使用热度：决定是否有用，影响查询用户的范围，热度越高表明影响的用户范围越广。链路深度及分层：决定问题的修复时间，链路越深，问题修复的时间可能就越长。……我们采用层次分析法来计算权重值……总得分为各影响因子得分与对应权重乘积加和。……我们将资产等级最终得分划分区间至L1 ~ L5，L5为最高资产等级，L1为最低资产等级。",
+    "id": "p-a9113e8b",
+    "level": "L2",
+    "lifecycle": "classic",
+    "plain_summary": "数仓表上千张后靠拍脑袋定核心表极易漏保或误保，本模板用下游影响与热度四维加权算分，自动分级输出 L1 到 L5 保障清单。",
+    "role": "数据仓库与数据治理研发工程师",
+    "source_title": "美团技术团队：业务数据治理体系化思考与实践",
+    "source_url": "https://tech.meituan.com/2022/05/12/Business-Data-Governance.html",
+    "sub_tags": [
+      "数据血缘、质量与 DQC",
+      "Spark 离线调优与防倾斜",
+      "集群高可用、多活与灾备"
+    ],
+    "template": "-- 元数据数仓汇总层：离线数据表资产等级（L1~L5）加权评分模型\n-- 说明：各因子 CASE 分桶门槛为参考区间，落地时需结合团队元数据分布校准并抽样验证\nWITH factor_scored AS (\n    SELECT\n        table_id,\n        table_name,\n        dw_layer,\n        -- 1. 下游类型得分：区分普通型/VIP型 ETL 任务与数据产品（0~100）\n        CASE\n            WHEN vip_product_cnt > 0 THEN 100\n            WHEN vip_etl_cnt > 0 THEN 80\n            WHEN normal_product_cnt > 0 THEN 60\n            WHEN normal_etl_cnt > 0 THEN 40\n            ELSE 10\n        END AS score_downstream_type,\n        -- 2. 下游数量得分：衡量节点对下游生产的影响范围（0~100）\n        CASE\n            WHEN downstream_cnt >= 50 THEN 100\n            WHEN downstream_cnt >= 20 THEN 75\n            WHEN downstream_cnt >= 5 THEN 50\n            WHEN downstream_cnt >= 1 THEN 25\n            ELSE 0\n        END AS score_downstream_cnt,\n        -- 3. 使用热度得分：衡量近30天查询用户范围，判断资产是否有用（0~100）\n        CASE\n            WHEN query_user_cnt_30d >= 50 THEN 100\n            WHEN query_user_cnt_30d >= 15 THEN 75\n            WHEN query_user_cnt_30d >= 3 THEN 50\n            WHEN query_user_cnt_30d >= 1 THEN 25\n            ELSE 0\n        END AS score_usage_heat,\n        -- 4. 链路深度及分层得分：链路越深故障修复耗时越长（0~100）\n        CASE\n            WHEN lineage_depth >= 6 THEN 100\n            WHEN lineage_depth >= 4 THEN 75\n            WHEN lineage_depth >= 2 THEN 50\n            ELSE 25\n        END AS score_lineage_depth\n    FROM {{meta_table_dwd}}\n    WHERE dt = '{{biz_date}}'\n),\nweighted_score AS (\n    SELECT\n        table_id,\n        table_name,\n        dw_layer,\n        -- 汇总计算：各影响因子得分与对应权重乘积加和\n        ROUND(\n            score_downstream_type * {{weight_downstream_type}}\n            + score_downstream_cnt * {{weight_downstream_cnt}}\n            + score_usage_heat * {{weight_usage_heat}}\n            + score_lineage_depth * {{weight_lineage_depth}},\n            2\n        ) AS asset_score\n    FROM factor_scored\n)\n-- 映射 L1~L5 资产等级（L5 最高，L1 最低），产出后需按业务线抽样核验准确率\nSELECT\n    table_id,\n    table_name,\n    dw_layer,\n    asset_score,\n    CASE\n        WHEN asset_score >= {{l5_min_score}} THEN 'L5'\n        WHEN asset_score >= {{l4_min_score}} THEN 'L4'\n        WHEN asset_score >= {{l3_min_score}} THEN 'L3'\n        WHEN asset_score >= {{l2_min_score}} THEN 'L2'\n        ELSE 'L1'\n    END AS asset_level\nFROM weighted_score;",
+    "title": "离线数仓数据表资产等级（L1~L5）加权评分 SQL 建模模板",
+    "topic": "数据治理与资产安全",
+    "tuning_tips": "建议使用层次分析法（多准则权重打分拆解法）校准四项权重，避免主观拍脑袋调参：若业务侧重核心链路零故障，可适当调高 weight_downstream_type 与 weight_lineage_depth，并适度下调 l5_min_score 与 l4_min_score 以扩大重点监控覆盖面，代价是日常校验计算与值班响应资源消耗上升；若预算吃紧需优先清理冷数据与僵尸表，则应调高 weight_usage_heat 并收紧高星级门槛，将低分 L1 表集中推入无效存储治理队列。每次调整区间或权重后，必须对各等级资产抽样验证准确度后再固化上线。",
+    "use_case": "适用于离线 Hive 表规模达到 3000+、ETL 生产任务 2000+（人均运维 100+ 任务）且核心链路 SLA（服务等级交付时效协议）与 DQC（数据质量规则校验）覆盖边界模糊的场景。当资产规模扩大、仅靠经验无法判断问题处理优先级与监控配置范围时，可在元数据数仓汇总层每日跑批生成 L1~L5 资产等级；调高高星级阈值或收紧权重时，核心表收敛且计算与运维资源更集中，调低阈值则会扩大重点保障覆盖范围。",
+    "variables": [
+      {
+        "description": "元数据明细层表名，需包含表粒度普通/VIP下游数、总下游数、30天查询用户数及血缘链路深度字段。",
+        "name": "meta_table_dwd"
+      },
+      {
+        "description": "每日元数据调度分区日期，格式如 2026-12-16，取离线数仓T-1基准账期。",
+        "name": "biz_date"
+      },
+      {
+        "description": "下游类型因子权重（0~1小数，四项权重之和须为1），侧重VIP业务产品与核心任务保障时适当调高。",
+        "name": "weight_downstream_type"
+      },
+      {
+        "description": "下游数量因子权重（0~1小数），衡量节点扇出影响范围，公共基础表占比高时可适当调高。",
+        "name": "weight_downstream_cnt"
+      },
+      {
+        "description": "使用热度因子权重（0~1小数），衡量查询用户范围，重点识别低使用率僵尸表时可适当调高。",
+        "name": "weight_usage_heat"
+      },
+      {
+        "description": "链路深度及分层因子权重（0~1小数），链路越深修复耗时越长，长链路数仓可适当调高。",
+        "name": "weight_lineage_depth"
+      },
+      {
+        "description": "L5最高资产等级的综合得分下限（满分100，如 85），应结合头部核心表抽样核验结果校准。",
+        "name": "l5_min_score"
+      },
+      {
+        "description": "L4高等级资产的综合得分下限（如 70），用于界定次核心生产任务及重要看板底表的SLA范围。",
+        "name": "l4_min_score"
+      },
+      {
+        "description": "L3中等级资产的综合得分下限（如 50），用于区分常规保障表与低关注度中间表。",
+        "name": "l3_min_score"
+      },
+      {
+        "description": "L2等级资产的综合得分下限（如 30），低于该分值自动归入最低等级 L1 供下线治理优先排查。",
+        "name": "l2_min_score"
+      }
+    ],
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W51"
+  },
+  {
+    "anti_pattern": "常见反模式是“头痛医头、脚痛医脚”的运动式专项治理：没有统一的元数据指标基线，把规范和 SOP 仅写在分散的个人 Wiki 里，依赖治理人员手工跨多个平台跳转排查，且不区分资产等级与业务利益冲突一刀切推进。结果往往是同样的问题在不同小组反复治理、过程无法追踪、研发抵触强烈，甚至表面指标好转但根因（如分析主题模型建设不足导致的查询资源紧张）毫无改善。",
+    "date": "2026-12-16",
+    "evidence_quote": "STEP 1：发现问题和制定目标，发现问题要从业务数据开发团队的视角出发，围绕服务好业务、遵守数据研发规范、收集好用户反馈，尽可能全地发现和收集相关需要解决的问题。同时，制定的目标要具备可实现性。STEP 2：针对问题进行拆解，设计可衡量的指标，并通过元数据的采集建设进行实现，用做对目标的进一步量化，并作为实施过程监控及治理抓手。STEP 3：对衡量出来的具体问题，制定相关的解决SOP，并且检查相应的研发标准规范是否完善，通过问题发生的事前、事中、事后几个阶段，建设或完善相应的工具化解决问题的能力。STEP 4：推广运营，以拿结果为核心目标，针对不同角色运用不同策略，重点关注问题解决过程是否会与用户利益发生冲突，控制好节奏，根据问题的重要程度有规划地进行解决。STEP 5：总结沉淀方法论，迭代认知，持续探索问题的最优解，优化治理方案和能力。",
+    "id": "p-477acbc5",
+    "level": "L3",
+    "lifecycle": "classic",
+    "plain_summary": "靠文档和人工跨平台操作推治理极易半途而废，本模板按五步闭环将问题量化并封装为标准化 SOP，确保动作可约束、结果可验收。",
+    "role": "数据平台治理架构师与数据研发负责人",
+    "source_title": "美团技术团队：业务数据治理体系化思考与实践",
+    "source_url": "https://tech.meituan.com/2022/05/12/Business-Data-Governance.html",
+    "sub_tags": [
+      "大数据 FinOps 与降本增效",
+      "数据血缘、质量与 DQC"
+    ],
+    "template": "# 业务数据治理专项五步闭环执行清单（治理域：{{governance_domain}}）\n\n## STEP 1：发现问题与制定可实现目标\n- 调研输入：从业务研发视角汇总需求痛点、故障复盘与规范违例项（关联元数据主题域：{{meta_source_domain}}）\n- 目标设定：明确本阶段核心量化目标，将指标 `{{target_metric_name}}` 收敛至 `{{target_threshold}}`\n- 边界校验：按 MECE（相互独立、完全穷尽拆解法）划分问题子项，合并共性根因，避免交叉重复治理\n\n## STEP 2：问题拆解与元数据指标化\n- 三视角拆解：分别从生命周期（定义/接入/处理/存储/使用/销毁）、团队管理目标（质量/效率/成本/安全/易用性/价值）、问题对象三个视角拆分可衡量指标\n- 数字化落地：在元数据数仓贴源层（原始元数据直接落盘层）与明细层补全采集字段，按技术/需求/故障口径实现自动计算，禁止人工台账统计\n\n## STEP 3：三阶段防线与 SOP（标准作业程序）工具化封装\n- 事前约束：在数据研发上线流接入自动化门禁 `{{pre_check_gate}}`（如测试验数工具强制检查），从源头阻塞问题产出\n- 事中监控：在管治看板配置指标异常告警与趋势追踪，兼顾管理者全局视图与责任人明细视图\n- 事后治理（一站式 SOP 配置，消除跨平台跳转）：\n  1. 展示类组件：配置待治理对象清单、血缘影响与资产等级信息\n  2. 逻辑控制组件：配置单选/多选标准化处置动作（如下线确认、降频调度或补齐规范）\n  3. 外嵌集成：发布配置并生成统一接口嵌入治理中心，约束执行过程全程留痕\n\n## STEP 4：分级推广运营与双视角协同\n- 范围优先级：优先覆盖 `{{asset_priority_scope}}` 范围内高 ROI 问题，提前评估是否与业务方当前利益冲突\n- 节奏与协同：按 `{{rollout_batch_cycle}}` 滚动派单并监控完成进度；管理者把控趋势与障碍协调，责任人依优先级清单标准化销项\n\n## STEP 5：复盘沉淀与规范迭代\n- 收益验收：对比治理前后 `{{target_metric_name}}` 达标情况，输出专项评估报告并归档至统一权限的知识中心\n- 规范反哺：将治理暴露的新盲区同步更新至数据研发规范与元数仓模型，完成闭环迭代",
+    "title": "业务数据治理专项五步闭环与 SOP 工具化落地 Runbook",
+    "topic": "数据治理与资产安全",
+    "tuning_tips": "执行权衡的核心在于“治理刚性与研发效率、短期收益与组织摩擦”的平衡：在 STEP 3 中，把 pre_check_gate（上线前自动化阻塞检查）门槛卡得越严，事后故障越少但研发上线验收耗时上升，应优先复用现有测试与调度工具能力适配落地而非另建系统；在 STEP 4 中，将 asset_priority_scope 聚焦于高成本冗余或高影响资产、缩短 rollout_batch_cycle 虽能加快问题清零，但会挤占业务需求工期，需结合业务线所处生命周期（探索期/进攻期/发展期）动态调宽或收紧节奏。",
+    "use_case": "适用于多业务线并行发展、无效存储或无效任务积压、治理规范仅停留在 Wiki 文档而导致执行偏差大的数据团队。当遇到需要跨多个调度与元数据平台操作、问题优先级无法对齐且治理结果难以追踪的专项（如成本压缩或质量治理）时，可套用此 Runbook 将治理过程线上化；推进节奏与门槛（如 asset_priority_scope 与 rollout_batch_cycle）收严时，短期成本或质量收益更快落地但业务配合阻力增大，放宽则对一线研发更友好但周期拉长。",
+    "variables": [
+      {
+        "description": "本次专项所属治理域，如无效任务治理、无效存储治理、安全合规或质量保障。",
+        "name": "governance_domain"
+      },
+      {
+        "description": "关联的元数据主题域名称，从技术域、业务域、管理域中按问题归属选取。",
+        "name": "meta_source_domain"
+      },
+      {
+        "description": "用于验收治理成果的核心量化指标名，如无效存储占比或无主任务清理率。",
+        "name": "target_metric_name"
+      },
+      {
+        "description": "阶段性收敛目标值，如 低于5% 或 清零，需结合团队现状设定可实现阈值。",
+        "name": "target_threshold"
+      },
+      {
+        "description": "上线前自动化质量或规范卡点名称，优先复用团队现有测试或发布检查工具。",
+        "name": "pre_check_gate"
+      },
+      {
+        "description": "本批优先推进的资产或问题优先级范围，如 L1-L2低价值冗余表 或 非核心业务线。",
+        "name": "asset_priority_scope"
+      },
+      {
+        "description": "滚动派单与进度盘点的运营周期，如 按周滚动 或 双周迭代，依据业务抗压度设定。",
+        "name": "rollout_batch_cycle"
+      }
+    ],
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W51"
+  },
+  {
+    "anti_pattern": "反模式一：在写入高峰对上千列宽表执行整行覆盖更新（不开启 enable_unique_key_partial_update 或 partial_columns），会导致补齐无关列耗尽内存并触发 OOM（内存溢出），且不同频次的实时标签极易互相覆盖。反模式二：继续保留 Spark+Impala+HBase+NebulaGraph 多组件割裂架构或关闭 store_row_column（行存），前者引发冗余存储与跨集群同步成本飙升，后者使 5000+ QPS 高并发单行点查被迫按列拼装，延迟显著恶化。",
+    "date": "2026-12-16",
+    "evidence_quote": "During the peaks of data writing, a full update might easily cause an OOM error given their huge data scale. To avoid that, they utilize the INSERT INTO SELECT function of Apache Doris and enable partial column update... Fine-tune the Doris Backend page cache in be.conf: storage_page_cache_limit = 40%... enable_unique_key_merge_on_write = true, store_row_column = true, light_schema_change = true... adopt the colocation group strategy in Doris.",
+    "id": "p-09fe1137",
+    "level": "L2",
+    "lifecycle": "classic",
+    "plain_summary": "专治亿级用户千维标签全量更新易内存溢出且点查并发低的问题，用部分列更新与行存混排替代多组件拼接。",
+    "role": "CDP 数据平台与 OLAP 研发工程师",
+    "source_title": "Apache Doris 官方：基于统一 OLAP 打破数据孤岛的 CDP 用户画像实践",
+    "source_url": "https://doris.apache.org/blog/breaking-down-data-silos-with-an-apache-doris-based-cdp/",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "template": "-- 第一步：构建统一 OneID 标签宽表（启用合并写、行存与同分布组）\n-- 术语释义：Merge-on-Write（写时合并主键去重）、light_schema_change（轻量级加减列免重写数据）\nCREATE TABLE IF NOT EXISTS {{db_name}}.{{table_name}} (\n    `one_id` BIGINT NOT NULL COMMENT '全局唯一用户标识',\n    `{{update_label_col}}` VARCHAR(128) NULL COMMENT '业务标签字段',\n    `balance` DECIMAL(18, 2) NULL COMMENT '实时账户余额',\n    `last_access_time` DATETIME NULL COMMENT '最近访问时间'\n)\nUNIQUE KEY(`one_id`)\nDISTRIBUTED BY HASH(`one_id`) BUCKETS {{bucket_num}}\nPROPERTIES (\n    \"enable_unique_key_merge_on_write\" = \"true\",\n    \"store_row_column\" = \"true\",\n    \"light_schema_change\" = \"true\",\n    \"colocate_with\" = \"{{colocate_group_name}}\"\n);\n\n-- 第二步：离线标签部分列更新（仅更新目标标签列，避免写入高峰全行重写引发 OOM 内存溢出）\nSET enable_unique_key_partial_update = true;\nINSERT INTO {{db_name}}.{{table_name}} (one_id, {{update_label_col}})\nSELECT one_id, label_value AS {{update_label_col}}\nFROM {{db_name}}.{{offline_src_table}};\n\n-- 第三步：实时标签 Stream Load 部分列写入（在 Shell 执行，可配合 Flink-Doris-Connector 使用）\n-- curl --location-trusted -u {{doris_user}}: -H \"partial_columns:true\" -H \"column_separator:,\" -H \"columns:one_id,{{update_label_col}},balance,last_access_time\" -T {{csv_file_path}} http://{{fe_http_host}}/api/{{db_name}}/{{table_name}}/_stream_load\n\n-- 第四步：BE 节点缓存调优（修改 be.conf 并重启生效）与高并发预编译点查（Prepared Statement）\n-- [be.conf] storage_page_cache_limit={{page_cache_limit}}\n-- [应用侧 JDBC/MySQL 协议开启 Prepared Statement 预编译执行，减少 SQL 解析开销]\nSELECT one_id, {{update_label_col}}, balance, last_access_time\nFROM {{db_name}}.{{table_name}}\nWHERE one_id = ?;",
+    "title": "Apache Doris CDP 标签宽表部分列更新与高并发点查调优模板",
+    "topic": "OLAP 引擎与查询加速",
+    "tuning_tips": "1. 内存与缓存权衡：be.conf 中 storage_page_cache_limit（存储页缓存比例上限）调大至 40% 可显著提升热数据点查命中率，但会挤压查询算子执行内存，需结合读写并发比例设定；写入高峰务必保持部分列更新开启以降低内存水位。2. 存储与查询权衡：开启 store_row_column 与 Merge-on-Write 会以一定磁盘冗余和写入侧轻度索引维护开销，换取高并发单行点查与免读时合并的收益。3. 联表策略：超过 10 张表关联生成离线标签时，将同主键分桶的表纳入同一 colocate_with 分组以消除跨节点网络洗牌，但扩缩容时需同步规划同组表的副本分布。",
+    "use_case": "适用于亿级客户规模（如 5 亿用户、500 余张源表、2000+ 离在线标签）的统一用户画像底座建设，需同时满足 30 线程超 30 万条/秒写入与 5000+ QPS（每秒查询率）高并发点查。开启 Merge-on-Write（写时合并主键去重，避免读时合并拖慢查询）和 store_row_column（行列混存，行存加速整行点查但会额外占用存储空间），以适度写入与磁盘冗余换取毫秒级点查；若开启 Colocation Group（同分布组，强制多表相同分桶列落在同一节点消除网络洗牌），可加速 10 余张源表联表算标签，但要求相关表严格保持一致的分桶数与副本分布。",
+    "variables": [
+      {
+        "description": "目标数据库名称，按业务域或 CDP 环境命名（如 cdp_prod）",
+        "name": "db_name"
+      },
+      {
+        "description": "标签宽表表名，建议按统一用户实体粒度命名（如 tb_label_result）",
+        "name": "table_name"
+      },
+      {
+        "description": "分桶数量，按单桶 1~5GB 数据量与集群 BE 节点数合理估算",
+        "name": "bucket_num"
+      },
+      {
+        "description": "同分布组名称，需联表计算标签的多张表填写相同组名以实现本地 Join",
+        "name": "colocate_group_name"
+      },
+      {
+        "description": "BE 节点页缓存占比上限，原文高并发点查场景建议设为 40%",
+        "name": "page_cache_limit"
+      },
+      {
+        "description": "离线标签上游来源表名，需与宽表按 one_id 关联或已完成聚合",
+        "name": "offline_src_table"
+      },
+      {
+        "description": "本次离线或实时任务需局部更新的标签列名（如 labelxx）",
+        "name": "update_label_col"
+      },
+      {
+        "description": "Doris FE 或 BE 的 Stream Load HTTP 访问地址与端口",
+        "name": "fe_http_host"
+      },
+      {
+        "description": "具备目标表导入写入权限的 Doris 用户名",
+        "name": "doris_user"
+      },
+      {
+        "description": "待导入的本地 CSV 增量标签数据文件绝对路径",
+        "name": "csv_file_path"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W51"
+  },
+  {
+    "anti_pattern": "反模式一：在百万级群组场景下每次逆向排查或交叉对比都回退扫描全量客户明细表做 JOIN 或 COUNT(DISTINCT)，会导致计算耗时飙升（如原本在 Impala 需 50 秒才能完成的圈人任务）并引发严重的网络洗牌开销。反模式二：将圈选结果先拉取到应用端内存再转存对象存储，极易触发应用节点 OOM（内存溢出）且数据链路冗长。",
+    "date": "2026-12-16",
+    "evidence_quote": "The customer grouping pipeline in CDP 2.0 goes like this: Apache Doris receives SQL from customer service, executes the computation, and sends the result set to S3 object storage via SELECT INTO OUTFILE. The company has divided their customers into 1 million groups. The customer grouping task that used to take 50 seconds in Impala to finish now only needs 10 seconds in Doris... BITMAP_CONTAINS is a fast way to check if a customer is part of a certain group, and BITMAP_OR, BITMAP_INTERSECT, and BITMAP_XOR are the choices for cross analysis.",
+    "id": "p-45f44529",
+    "level": "L2",
+    "lifecycle": "classic",
+    "plain_summary": "专治百万级用户分群交叉分析慢与导出链路繁琐的问题，用向量化位图函数取代传统多组件引擎实现秒级圈人。",
+    "role": "大数据用户画像与营销圈人研发工程师",
+    "source_title": "Apache Doris 官方：基于统一 OLAP 打破数据孤岛的 CDP 用户画像实践",
+    "source_url": "https://doris.apache.org/blog/breaking-down-data-silos-with-an-apache-doris-based-cdp/",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）",
+      "存算分离与云原生调度"
+    ],
+    "template": "-- 第一步：正向圈选客户并通过 SELECT INTO OUTFILE 直接导出至 S3 对象存储\n-- 术语释义：SELECT INTO OUTFILE（将查询结果直接并行导出至外部对象存储的语法）\nSELECT one_id\nFROM {{db_name}}.{{label_table}}\nWHERE {{filter_condition}}\nINTO OUTFILE \"{{s3_outfile_path}}\"\nPROPERTIES (\n    \"s3.endpoint\" = \"{{s3_endpoint}}\",\n    \"s3.access_key\" = \"{{s3_access_key}}\",\n    \"s3.secret_key\" = \"{{s3_secret_key}}\"\n);\n\n-- 第二步：逆向归属排查——给定单个客户整型 ID，快速检索其命中的所有群组\n-- 术语释义：BITMAP_CONTAINS（判断目标整型 ID 是否包含在群组位图中的内置函数）\nSELECT group_id\nFROM {{db_name}}.{{group_bitmap_table}}\nWHERE BITMAP_CONTAINS(user_bitmap, {{target_user_int_id}});\n\n-- 第三步：群组交叉分析——使用 BITMAP_INTERSECT 求多群组交集人群\n-- 术语释义：BITMAP_INTERSECT（对多行群组位图求交集的聚合函数）\nSELECT BITMAP_INTERSECT(user_bitmap) AS intersect_bitmap\nFROM {{db_name}}.{{group_bitmap_table}}\nWHERE group_id IN ('{{group_id_a}}', '{{group_id_b}}');\n\n-- 第四步：双群组并集与独占差异洞察（识别人群重合度与各自独有客群）\n-- 术语释义：BITMAP_OR / BITMAP_XOR（分别计算两个位图的并集与对称差集）\nSELECT\n    BITMAP_OR(a.user_bitmap, b.user_bitmap)  AS union_bitmap,\n    BITMAP_XOR(a.user_bitmap, b.user_bitmap) AS xor_diff_bitmap\nFROM (SELECT user_bitmap FROM {{db_name}}.{{group_bitmap_table}} WHERE group_id = '{{group_id_a}}') a\nCROSS JOIN (SELECT user_bitmap FROM {{db_name}}.{{group_bitmap_table}} WHERE group_id = '{{group_id_b}}') b;",
+    "title": "Apache Doris CDP 百万级用户群组 BITMAP 交叉圈选与导出模板",
+    "topic": "OLAP 引擎与查询加速",
+    "tuning_tips": "1. 导出与带宽权衡：由 Doris 直接执行圈人 SQL 并通过 SELECT INTO OUTFILE 导出至 S3，可省去跨组件搬运延迟，但大批量并发导出会占用 BE（后端存储计算节点）网络出口带宽，建议错峰执行或控制并发。2. 位图适用边界：BITMAP_CONTAINS 与 BITMAP_OR/INTERSECT/XOR 适合高基数群组集合运算与秒级交并差分析，但要求业务层先将用户标识统一映射为整型 OneID 并在分群入库时完成位图聚合，以轻微预计算与存储开销换取分析侧低延迟。",
+    "use_case": "适用于拥有数亿用户与百万级分群（如 5 亿用户、100 万个客户群组）的全域运营与营销圈人场景，既需满足按标签正向圈人并直接导出至 S3 对象存储供下游触达（实测由 Impala 的 50 秒缩短至 Doris 的 10 秒），又需支持逆向定位单个客户所属群组及群组间交并差重合度分析。BITMAP（位图，用单个二进制位紧凑表示用户是否属于某群组的数据结构）将亿级集合运算转化为高速位运算，以轻量预聚合换取秒级响应；但若用户原始 ID 为非整型且未做整型映射，则无法直接装入 BITMAP。",
+    "variables": [
+      {
+        "description": "目标数据库名称，与标签宽表及群组表保持同库（如 cdp_prod）",
+        "name": "db_name"
+      },
+      {
+        "description": "统一标签宽表表名，用于正向按标签条件筛选圈人",
+        "name": "label_table"
+      },
+      {
+        "description": "正向圈人的标签过滤条件表达式（如 age > 25 AND vip_level >= 2）",
+        "name": "filter_condition"
+      },
+      {
+        "description": "导出至 S3 对象存储的目标路径前缀，需以 s3:// 开头",
+        "name": "s3_outfile_path"
+      },
+      {
+        "description": "对象存储 S3 访问端点域名（如 s3.ap-southeast-1.amazonaws.com）",
+        "name": "s3_endpoint"
+      },
+      {
+        "description": "具备目标 S3 存储桶写入权限的 Access Key",
+        "name": "s3_access_key"
+      },
+      {
+        "description": "对应 Access Key 的对象存储 Secret Key",
+        "name": "s3_secret_key"
+      },
+      {
+        "description": "客户群组位图表名，保存各 group_id 对应的 user_bitmap 列",
+        "name": "group_bitmap_table"
+      },
+      {
+        "description": "待逆向排查归属的单个用户整型 ID，需与位图内整型编码一致",
+        "name": "target_user_int_id"
+      },
+      {
+        "description": "参与交叉分析的基准群组 A 编码（如高价值客户群 ID）",
+        "name": "group_id_a"
+      },
+      {
+        "description": "参与交叉分析的对比群组 B 编码（如近期活跃客户群 ID）",
+        "name": "group_id_b"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W51"
+  },
+  {
+    "anti_pattern": "反模式一：直接按原始设备号或非连续大整型建宽表并沿用 WHERE AND/OR/NOT 多表 Join，亿级数据关联后直接引发查询超时；反模式二：虽改用 Bitmap 函数但未按用户段分治，导致单个上百兆 Bitmap 在 BE 节点间经 brpc 反复 Shuffle 传输并嵌套执行 bitmap_not 与 bitmap_count，结果人群预估耗时长达分钟级、圈选拖到 10 分钟开外，无法支撑热点运营。",
+    "date": "2026-12-16",
+    "evidence_quote": "分治的思路是将全站的用户全部打成连续自增 ID 后，按照某个程度进行分组。比如说 0-100 万是一组，100 万-200 万是一组...利用 Doris 中 Colocate group 特性，把每个分组内 100 万人全部放到某一台物理机上，避免网络的开销...增加了类似 bitmap_and_not_count 的组合函数后，性能相对于原先的嵌套函数有了比较明显的优化。",
+    "id": "p-9b58ed7b",
+    "level": "L2",
+    "lifecycle": "classic",
+    "plain_summary": "专治亿级人群圈选超时，将大位图按百万分段并绑定同物理机计算，避免跨节点传输上百兆位图拖垮查询，实现百毫秒预估与分钟级圈人。",
+    "role": "大数据数仓与 OLAP 研发工程师",
+    "source_title": "知乎：基于 Apache Doris 的千亿级 DMP 标签平台架构建设实践",
+    "source_url": "https://juejin.cn/post/7119050438527156255",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）",
+      "Spark 离线调优与防倾斜"
+    ],
+    "template": "-- 【第一步：ID 连续整型化与百万分段预置】\n-- 离线/实时导入前先做 ID Mapping（多端设备号统一映射为连续整型），得到 strict 自增 continuous_uid\n-- 计算分段键 group_id = FLOOR(continuous_uid / {{user_bucket_size}})\n-- 注：将同一 group_id 的数据通过 Colocate Group（同分布组，将同分片锁在同一物理机）写入同一 BE 节点\n\n-- 【第二步：构建分段分治 Bitmap 标签表（按查询筛选顺序排列排序键）】\nCREATE TABLE IF NOT EXISTS {{table_name}} (\n    group_id BIGINT NOT NULL COMMENT '百万用户分段ID，作为物理机本地计算分区键',\n    tag_group VARCHAR(64) NOT NULL COMMENT '标签组标识（支持离散与树状标签）',\n    tag_value_id BIGINT NOT NULL COMMENT '离散化后的标签值ID（如年龄段18-25）',\n    confidence DECIMAL(4, 2) NOT NULL COMMENT '特征或泛化置信度区间标识（如0.80）',\n    user_bitmap BITMAP BITMAP_UNION NOT NULL COMMENT '分段内连续用户ID位图（压缩存储用户集合）'\n)\nENGINE = OLAP\nAGGREGATE KEY(group_id, tag_group, tag_value_id, confidence)\nDISTRIBUTED BY HASH(group_id) BUCKETS {{bucket_num}}\nPROPERTIES (\n    \"colocate_with\" = \"{{colocate_group_name}}\",\n    \"replication_num\" = \"{{replication_num}}\"\n);\n\n-- 【第三步：离散标签条件转表内融合算子（1秒内完成人群量级预估）】\n-- 避开 WHERE 多表 Join 和嵌套函数，利用单机本地算子直接得出各分段命中人数再外层求和\nSELECT SUM(bucket_cnt) AS estimated_user_count\nFROM (\n    SELECT\n        group_id,\n        bitmap_and_not_count(\n            bitmap_union(CASE WHEN tag_group = '{{include_tag_group}}' AND tag_value_id = {{include_tag_value_id}} THEN user_bitmap ELSE bitmap_empty() END),\n            bitmap_union(CASE WHEN tag_group = '{{exclude_tag_group}}' AND tag_value_id = {{exclude_tag_value_id}} THEN user_bitmap ELSE bitmap_empty() END)\n        ) AS bucket_cnt\n    FROM {{table_name}}\n    WHERE confidence >= {{min_confidence}}\n      AND (\n          (tag_group = '{{include_tag_group}}' AND tag_value_id = {{include_tag_value_id}})\n          OR (tag_group = '{{exclude_tag_group}}' AND tag_value_id = {{exclude_tag_value_id}})\n      )\n    GROUP BY group_id\n) t;\n\n-- 【第四步：分片计算后轻量化合并产出人群包（1分钟级完成圈选导出）】\n-- 各 BE 节点在本地完成交并差裁剪，仅将大幅缩减后的分片结果导出供下游还原用户 ID\nSELECT\n    group_id,\n    bitmap_and_not(\n        bitmap_union(CASE WHEN tag_group = '{{include_tag_group}}' AND tag_value_id = {{include_tag_value_id}} THEN user_bitmap ELSE bitmap_empty() END),\n        bitmap_union(CASE WHEN tag_group = '{{exclude_tag_group}}' AND tag_value_id = {{exclude_tag_value_id}} THEN user_bitmap ELSE bitmap_empty() END)\n    ) AS target_user_bitmap\nFROM {{table_name}}\nWHERE confidence >= {{min_confidence}}\n  AND (\n      (tag_group = '{{include_tag_group}}' AND tag_value_id = {{include_tag_value_id}})\n      OR (tag_group = '{{exclude_tag_group}}' AND tag_value_id = {{exclude_tag_value_id}})\n  )\nGROUP BY group_id;",
+    "title": "Doris 千亿级标签 Bitmap 百万分段与 Colocate 秒级圈人模板",
+    "topic": "OLAP 引擎与查询加速",
+    "tuning_tips": "分治粒度权衡：单分段用户跨度 {{user_bucket_size}}（如 1000000）调小可提升多线程并发度但会增加分组数与最终汇总开销，调大则单段 Bitmap 体积膨胀重新拉高单机扫描与尾部合并耗时；分桶数 {{bucket_num}} 需与 BE 节点数匹配（如 6 节点 BE 配 64 核 256G），确保各机负载均衡且无跨机 Join；同时持续通过后台派生特征预合并高频条件、用 bitmap_and_not_count 组合算子替代多层嵌套函数，可在数百至上千个复杂条件下仍将预估压进 1 秒、圈选压在 1~2 分钟内。",
+    "use_case": "适用于标签量级百万以上、用户×标签达百亿至千亿级（如 250 万标签、1100 亿记录）、ID 宽表近十亿级的 DMP 用户画像平台，要求运营购物车人群预估 1 秒内返回、热点事件人群包 1 分钟左右产出。当全量 Bitmap（压缩存储用户集合的位图）单列可达上百兆、导致 brpc（Doris 节点间底层通信框架）传输拥堵与 Shuffle（跨节点数据重分布）超时时，套用本模板按百万分段并绑定 Colocate Group（同分布组，将同分片锁在同一物理机），用单机本地计算换取极低延迟。",
+    "variables": [
+      {
+        "description": "单分段连续用户 ID 跨度，原文百万分治实践取 1000000，即每 100 万用户划为一个分组",
+        "name": "user_bucket_size"
+      },
+      {
+        "description": "目标 Doris 标签 Bitmap 宽纵表名，建议按数仓规范命名，如 dmp_user_tag_bitmap",
+        "name": "table_name"
+      },
+      {
+        "description": "Doris 分桶数量，建议设为集群 BE 节点数的整数倍以保证分布均匀，如 12 或 24",
+        "name": "bucket_num"
+      },
+      {
+        "description": "Doris 同分布组名称，用于将相同分段的数据锚定在同一物理机，如 dmp_tag_bucket_cg",
+        "name": "colocate_group_name"
+      },
+      {
+        "description": "表副本数，生产环境一般设为 3 保障高可用，开发测试环境可设为 1",
+        "name": "replication_num"
+      },
+      {
+        "description": "圈选需命中的正向标签组标识，如 age_band（年龄段）或 topic_interest（话题兴趣）",
+        "name": "include_tag_group"
+      },
+      {
+        "description": "圈选需命中的离散标签值 ID，需预先将连续数值离散化并映射为整型字典值",
+        "name": "include_tag_value_id"
+      },
+      {
+        "description": "圈选需排除的负向标签组标识，用于差集过滤，如已转化人群或黑名单标签组",
+        "name": "exclude_tag_group"
+      },
+      {
+        "description": "圈选需排除的离散标签值 ID，与 exclude_tag_group 配合执行 bitmap_and_not 剔除",
+        "name": "exclude_tag_value_id"
+      },
+      {
+        "description": "特征或人群泛化结果的置信度下限，原文广告投放实践一般调至 0.80，取值范围 0~1",
+        "name": "min_confidence"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W51"
+  },
+  {
+    "anti_pattern": "反模式一：将 250 万枚举标签或批量 Push/短信人群包全量塞入 Redis，造成昂贵的内存资源浪费；反模式二：放任运营在后台无限制并发提交人群预估 SQL，Doris 默认倾尽全部资源跑单条查询的特性会导致热点期间多任务互相挤兑打满集群；反模式三：把年龄等连续数值直接按 int 区间扫描而不离散化，且不同业务重复写相似长条件不做派生特征预聚合，严重拖慢圈选吞吐。",
+    "date": "2026-12-16",
+    "evidence_quote": "我们判断接口的依据是请求的接口主要承载是 Redis；Doris 主要承载了 DMP 前台和整体业务功能...如果只需要提供人群包来发布推送和短信等的业务就不需要写到 Redis 之中，这样可以大量释放存储并写到离线存储上。比如说一方面是 HDFS，另外一方面是我们对接的对象存储...如果大家用过 Doris 的话，就会知道 Doris 会使用最快的速度完成每一个 SQL 的执行...所以就需要通过任务运维进行资源的优先级排队，逐一执行相关人群包的圈选工作。",
+    "id": "p-cb29c567",
+    "level": "L3",
+    "lifecycle": "classic",
+    "plain_summary": "专治标签平台资源打满与高并发成本飙升，通过搜算存分离、任务队列限流和冷热分层落盘，扛住十万级请求且不让临时圈人拖垮集群。",
+    "role": "大数据平台架构师与数据运维工程师",
+    "source_title": "知乎：基于 Apache Doris 的千亿级 DMP 标签平台架构建设实践",
+    "source_url": "https://juejin.cn/post/7119050438527156255",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "template": "# DMP 高并发存算分层与计算防打满治理 Runbook\n\n## 第一步：标签检索下沉（ES 承接枚举搜索）\n- 适用范围：标签总量达 {{es_tag_scale}} 级时，禁止人工录入与直查数仓元数据。\n- 落地动作：离线与实时特征在完成 ID Mapping（多端设备号统一映射为连续整型）后执行枚举采集，生成标签倒排表（tag_map），通过 Bulk Load（大批量离线写入搜索引擎）灌入 ElasticSearch 专供运营前台秒级搜标签。\n\n## 第二步：特征离散化与计算收口（Doris 统算与派生沉淀）\n- 核心计算底座：将全部原子特征汇总写入单张 Doris 标签大表（参考规格：{{doris_be_spec}}），避免 A/B 多表 Join（多表关联引发数据膨胀）。\n- 数值离散化：严禁直接对 0~100 整型年龄等连续数值做范围扫描，统一预先打散为年龄段等离散标签。\n- 派生特征与 SQL 改写：当不同运营频繁组合 >= {{derived_tag_rewrite_min_conds}} 个相似基础条件时，通过 SQL Parser（语句解析器自动提取公共子条件）预聚合生成派生特征（高频组合条件预计算沉淀为新标签）并注册复用，提交查询时自动将长条件改写为单个派生特征。\n\n## 第三步：计算资源排队保护（防热点事件并发打满）\n- 风险识别：Doris 会倾尽全节点资源以最快速度跑完单个 SQL，突发热点时多运营同时点击预估会瞬间占满 CPU 与 IO。\n- 调度门禁：在 DAG 调度层（有向无环图任务依赖与排队编排）配置优先级队列，严格限制并发执行的高优圈选/预估任务数 <= {{max_concurrent_jobs}}，超出请求排队逐一执行，保障线上核心链路隔离。\n\n## 第四步：结果出口冷热分层（Redis 抗高并发，离线存储省成本）\n- 实时在线层（Redis）：仅在需要承接广告竞价、信息流实时提权（预期流量 >= {{online_qps_threshold}} QPS）时，将最终产出的人群包 ID 与用户 ID 映射写入多机缓存 Redis，控制极小内存占用。\n- 批量触达层（{{bulk_push_sink}}）：对于仅需批量发布 Push、弹窗或短信的非实时场景，严禁写入 Redis，直接导出至 {{bulk_push_sink}} 并传给触达系统批量消费，大幅释放内存成本。",
+    "title": "DMP 平台千万级人群包存算分层与 Doris 并发防打满治理模板",
+    "topic": "大数据平台架构与成本",
+    "tuning_tips": "资源与成本权衡：并发上限 {{max_concurrent_jobs}} 调大可缩短运营排队等待但会抬高瞬时 CPU 与内存抢占风险，调小则保住高优任务 SLA 但热点期尾部排队变长；Redis 仅存放经置信度筛选后最终要走实时竞价或推荐的人群包 ID 映射，把冷数据与批量触达导流至 {{bulk_push_sink}}，能以极少 Redis 内存支撑 10 万级 QPS；日常应定期用 SQL Parser 扫描重叠圈选条件沉淀派生特征，用预计算存储换取线上极速响应。",
+    "use_case": "适用于同时服务内部运营后台洞察、批量 Push 触达以及线上广告/信息流 10 万级 QPS 实时命中判定的中大型 DMP 平台（典型规模如 250 万搜索标签、千亿级特征存储与 6 节点高配 BE）。当直接用单一存储硬扛全场景导致 Redis 内存爆炸、或者热点事件运营扎堆预估把 Doris 算力打满时，套用本模板实现搜索、计算与在线缓存的分层解耦及并发排队保护。",
+    "variables": [
+      {
+        "description": "ElasticSearch 承载的枚举标签总量级，原文为 250 万，用于控制检索下沉阈值",
+        "name": "es_tag_scale"
+      },
+      {
+        "description": "Doris 计算节点规模描述，原文参考配置为 6 节点 64 核 256G BE（搭配 3 节点以上 FE）",
+        "name": "doris_be_spec"
+      },
+      {
+        "description": "触发 SQL Parser 自动改写为派生特征的最小相似条件数，如设为 10 个及以上",
+        "name": "derived_tag_rewrite_min_conds"
+      },
+      {
+        "description": "DAG 调度允许同时并发执行的圈人/预估 SQL 上限，依据集群核数设定防打满，如 4~8",
+        "name": "max_concurrent_jobs"
+      },
+      {
+        "description": "路由写入 Redis 的线上实时命中接口 QPS 阈值，原文线上核心接口流量达 10 万 QPS",
+        "name": "online_qps_threshold"
+      },
+      {
+        "description": "非实时批量触达人群包的低成本落盘目标，原文采用 HDFS 或对象存储释放 Redis 内存",
+        "name": "bulk_push_sink"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W51"
+  },
+  {
+    "anti_pattern": "反模式一：沿用传统 SELECT COUNT(DISTINCT user_id) ... FROM ... GROUP BY ... JOIN ... 写法计算跨日留存，会迫使引擎调度大量 SQL 作业并在大表之间执行高成本的 Shuffle Join，在海量用户规模下极易造成集群负载飙升。反模式二：在千万级留存人群场景下不加区分地直接调用 bitmap_to_string 展开明文 UID 字符串，会导致单行返回体积过大，推高内存与网络传输压力；仅需留存人数统计时切忌顺手导出全量字符串明细。",
+    "date": "2026-12-16",
+    "evidence_quote": "In traditional distinct count, an SQL statement similar to \"select distinct count...from...groupby join...\" must be executed, which causes heavy load on clusters because this process involves the scheduling of a large number of SQL jobs and join operations on large tables. Roaring Bitmap enables StarRocks to easily implement UV, retention, and funnel chart analysis that use a lot of intersection calculations.",
+    "id": "p-e33050b0",
+    "level": "L2",
+    "lifecycle": "classic",
+    "plain_summary": "专治大表自关联算留存集群负载飙升的问题，用位图并集与交集两段式聚合直接输出各标签留存人数及明细人群。",
+    "role": "大数据平台分析与用户增长数仓工程师",
+    "source_title": "StarRocks 官方：基于 Bitmap 的用户画像、留存分析与人群圈选实战",
+    "source_url": "https://www.starrocks.io/blog/user_profiling/",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "template": "-- 1. 统计各标签在基准日与对比日之间的精确留存人群（输出交集计数及明细 UID 串）\n-- 注：若底表 {{user_id_col}} 为整型而非 Bitmap 类型，需在内层用 to_bitmap({{user_id_col}}) 转换\nSELECT\n    {{tag_col}},\n    bitmap_count(bitmap_intersect(daily_uid_bm))     AS retained_uv,      -- 跨日留存精确去重人数\n    bitmap_to_string(bitmap_intersect(daily_uid_bm)) AS retained_uid_str  -- 留存目标 UID 列表（按需启用）\nFROM (\n    SELECT\n        {{tag_col}},\n        {{date_col}},\n        bitmap_union({{user_id_col}}) AS daily_uid_bm  -- 内层按标签与日期预聚合为每日位图\n    FROM {{source_table}}\n    WHERE {{date_col}} IN ('{{base_date}}', '{{compare_date}}')\n    GROUP BY {{tag_col}}, {{date_col}}\n) daily_agg\nGROUP BY {{tag_col}};\n\n-- 2. 若需将留存位图拆分为逐行 UID 推送至下游触达系统，可搭配 BITMAP_TO_ARRAY 与 UNNEST（将数组拆分为多行算子）：\n-- SELECT {{tag_col}}, uid\n-- FROM (\n--     SELECT {{tag_col}}, bitmap_intersect(daily_uid_bm) AS retained_bm\n--     FROM ( ... ) daily_agg\n--     GROUP BY {{tag_col}}\n-- ) res, UNNEST(BITMAP_TO_ARRAY(res.retained_bm)) AS t(uid);",
+    "title": "StarRocks 基于 Roaring Bitmap 的多日留存分析与人群名单导出模板",
+    "topic": "OLAP 引擎与查询加速",
+    "tuning_tips": "1. 两阶段位图聚合权衡：内层先按标签与日期通过 bitmap_union 将离散用户聚合成紧凑的 Roaring Bitmap（高效压缩位图结构），外层再通过 bitmap_intersect 对多日位图求交集，把大表 Join 转化为轻量按位与运算，大幅压缩内存与 CPU 开销。2. 统计与导出解耦：仅做留存率或渠道效果监控时，只保留 bitmap_intersect 或 bitmap_count 计数输出即可，避免 bitmap_to_string 序列化巨型字符串拖慢响应；确需下游营销触达或风险预警名单时再开启明细输出或使用 BITMAP_TO_ARRAY 配合 UNNEST 展开。3. 流失排查扩展：如需定位首日活跃但次日未回访的流失群体，可拆分两日 CTE（公共表表达式子查询）后改用 bitmap_andnot 求差集。",
+    "use_case": "适用于用户留存分析、漏斗转化分析、分标签群体留存对比与风险预警人群排查场景。当需要在海量用户日活或标签明细中精准统计跨日留存 UV（独立访客数），并快速定位留存下来的具体用户 ID 集合时，用两段式位图聚合取代高负载的传统大表 Join 去重。",
+    "variables": [
+      {
+        "description": "含用户标签、日期与用户标识的底表名，如 dws_user_tag_daily，需包含待对比的两日数据",
+        "name": "source_table"
+      },
+      {
+        "description": "标签或分群维度列名，如 tag，用于按不同用户群组分别核算留存表现",
+        "name": "tag_col"
+      },
+      {
+        "description": "业务日期列名，如 event_date，用于精准过滤留存对比的两个目标日期分区",
+        "name": "date_col"
+      },
+      {
+        "description": "用户标识列名；若底表字段已存为 Bitmap 类型则直接聚合，若为整型需套用 to_bitmap() 函数",
+        "name": "user_id_col"
+      },
+      {
+        "description": "留存计算基准日，格式 YYYY-MM-DD，如 2020-05-18，代表初期活跃日期",
+        "name": "base_date"
+      },
+      {
+        "description": "留存计算对比日，格式 YYYY-MM-DD，如 2020-05-19，代表后续回访判断日期",
+        "name": "compare_date"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W51"
+  },
+  {
+    "anti_pattern": "反模式一：将全量 TB 级用户标签与特征无差别塞入纯内存 Redis（高性能键值内存库），导致内存成本呈线性失控，且未隔离慢查询影响热请求；反模式二：高并发同构特征直接按 JSON（文本键值对格式）落盘与网络回传，每条记录重复携带数百个特征名导致出口带宽翻倍打满；反模式三：为极限省空间盲目开启 Deflate 高压缩级别（如级别 9），结果单条解压耗时激增，在百万级批量读取 QPS 下直接击穿 TP99 延迟预算；反模式四：在 Java 环境直接使用未实测兼容性的 LZ4 Java Unsafe/Safe 实现，触发平台兼容性引发的解压速度异常。",
+    "date": "2026-12-16",
+    "evidence_quote": "特征系统中，一批特征数据通常来说是完全同构的，同时为了应对高并发下的批量请求，我们在实践中采用了元数据抽取作为存储方案，相比JSON格式，有2~10倍的空间节约（具体比例取决于特征名的长度、特征个数以及特征值的类型）。",
+    "id": "p-e36561ca",
+    "level": "L3",
+    "lifecycle": "classic",
+    "plain_summary": "解决十亿级特征全放内存成本爆炸、存JSON带宽打满的问题，用冷热分层加元数据抽取和Snappy压缩压低延迟与带宽。",
+    "role": "大数据平台与在线特征系统架构师",
+    "source_title": "美团技术团队：人工智能在线特征系统中的数据存取技术",
+    "source_url": "https://tech.meituan.com/2017/07/06/online-feature-system.html",
+    "sub_tags": [
+      "维度建模与数仓分层",
+      "集群高可用、多活与灾备",
+      "大数据 FinOps 与降本增效"
+    ],
+    "template": "# 在线特征与画像标签「冷热分层 + 紧凑压缩」四步落地配置清单\n\n# [第一步] 业务规模定级与 SLA（服务质量目标）立项\nserving_sla:\n  target_tp99_ms: {{tp99_sla_ms}}          # TP99（99%请求耗时的上限），美团参考基线 < 10ms\n  batch_dim_count: {{dim_count_per_req}}   # 单次批量请求携带的特征维度数（典型值百维至上千维）\n  write_read_pattern: \"once_write_many_read\" # 一次全量写入、高并发多次逐条读取\n\n# [第二步] 按访问冷热与体量拆分三层存储路由（统一由特征服务层屏蔽底层引擎差异）\nstorage_tiering:\n  hot_tier:\n    engine: \"{{hot_tier_store}}\"           # 极热数据：本地内存副本或客户端缓存，极小内存覆盖大量高频请求\n    rule: \"极高访问频次、小体积核心画像与策略特征\"\n  warm_tier:\n    engine: \"{{warm_kv_store}}\"            # 温数据：分布式全内存KV（如Redis/Memcache/Tair），不极热但要求响应稳定快速\n    rule: \"访问较冷但策略要求低延迟稳定返回的在线特征\"\n  cold_or_huge_tier:\n    engine: \"{{cold_disk_store}}\"          # 海量/快增长数据：带磁盘兜底的分布式KV（如HBase），承接十亿级TB存储\n    rule: \"数据量极庞大或增长迅速的明细特征，由磁盘兜底控成本\"\n\n# [第三步] 剥离冗余元数据并叠加行级压缩与全局字典\nencoding_and_compression:\n  storage_format: \"{{storage_format}}\"     # 可选：元数据抽取（特征名单独存，行内只留值）/ 元数据固化 / JSON\n  row_byte_codec: \"{{byte_codec}}\"         # 单条记录无损压缩算法：高并发读优先 Snappy，避免单条解压毛刺\n  global_dict_enabled: {{enable_global_dict}} # 字典压缩（全局高频值重编码去冗余）：跨行重复特征值多时开启\n\n# [第四步] 特征生命周期上线核对表（读 -> 算 -> 写 -> 存 -> 取）\nrollout_checklist:\n  - \"1. 数据源接入（Hive/MySQL/Kafka）后确认同一批特征结构是否同构，同构即剥离特征名元数据。\"\n  - \"2. 压测确认写入格式变更流程：若采用元数据抽取，增删特征需同步刷新元数据并重刷数据集。\"\n  - \"3. 针对真实样本（建议抽样 10 万条文本记录）实测单条压缩比与单条解压耗时，验证未抬高 TP99。\"\n  - \"4. 统一特征服务层路由上线，策略方仅感知特征服务接口，不直连底层存储引擎。\"",
+    "title": "TB级在线特征与用户标签存储分层及紧凑压缩选型模板",
+    "topic": "大数据平台架构与成本",
+    "tuning_tips": "调优核心是在「存储/带宽成本」与「CPU 解压延迟」之间做定量权衡：1) 数据分层比例调整：热层与全内存 KV 比例调大，可把更多请求挡在内存层、压低 TP99，但内存硬件成本陡增；将长尾冷特征下沉到带磁盘兜底的 HBase，能大幅压低 TB 级存储成本，代价是冷读延迟波动增大。2) 存储格式权衡：同构标签从 JSON 切到元数据抽取（特征名单独存），可换来 2~10 倍空间与带宽节约（特征名越长、维度越多收益越大），代价是增删特征需改元数据并重刷全量数据集；若进一步做元数据固化（强类型序列化），空间更省但研发与序列化 CPU 开销更高。3) 压缩算法与全局字典：写入一次、高并发逐条读取场景，优先保单条解压速度选 Snappy（快速无损压缩算法）而非高压缩比慢解压的 Deflate 高级别；若大量用户在某维度取值高度一致（单条行内压缩无感），开启字典压缩（全局高频值重编码去冗余）可突破单行滑动窗口限制。",
+    "use_case": "适用于推荐、计算广告、搜索排序与用户画像平台在生产落地时的存储与带宽治理。当线上特征总量达到十亿条、TB 级规模，单次请求需拉取 {{dim_count_per_req}} 维以上特征，导致服务端峰值 QPS 破万（数据库批量 QPS 破百万）、出口带宽达数百 Mbps 至 1.5Gbps，且要求服务端 TP99（99%请求耗时的上限）稳定在 {{tp99_sla_ms}}ms 以下时套用。若单靠单一存储介质硬扛，内存方案放不下且成本不可接受，磁盘方案又扛不住高并发低延迟；通过按冷热访问分布做存储分层，再配合元数据抽取与行级紧凑压缩，可在控制硬件预算的同时稳住出口带宽与毫秒级响应。",
+    "variables": [
+      {
+        "description": "服务接口 TP99 延迟上限（毫秒），如美团参考基线填写 10",
+        "name": "tp99_sla_ms"
+      },
+      {
+        "description": "单次请求需读取的特征维度数，如 500 或 1000",
+        "name": "dim_count_per_req"
+      },
+      {
+        "description": "极热数据本地/缓存承载方式，如 local_memory_replica 或 client_offheap_cache",
+        "name": "hot_tier_store"
+      },
+      {
+        "description": "不极热但要求响应稳定快速的全内存 KV 选型，如 Redis / Memcache / Tair",
+        "name": "warm_kv_store"
+      },
+      {
+        "description": "海量或高速增长特征的磁盘兜底分布式 KV 选型，如 HBase",
+        "name": "cold_disk_store"
+      },
+      {
+        "description": "序列化格式，同构高并发特征填 metadata_extraction（元数据抽取），异构变长填 json",
+        "name": "storage_format"
+      },
+      {
+        "description": "单条记录字节压缩算法，读多写少低延迟优先填 snappy，勿填高耗时级别 deflate-9",
+        "name": "byte_codec"
+      },
+      {
+        "description": "是否开启跨行高频模式全局字典重编码，填 true 或 false",
+        "name": "enable_global_dict"
+      }
+    ],
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W51"
+  },
+  {
+    "anti_pattern": "反模式一：只用消息队列 Push（主动推送变更）做内存副本同步而不配 Pull（拉取协议），一旦服务新节点启动冷拉或消息丢失就会出现长期数据不一致；反模式二：在百万级高 QPS 的 Java 特征客户端中直接使用 JVM 堆内 LRU（优先淘汰最久未用数据）缓存，高频 Young GC（新生代高频小垃圾回收）会把冷数据快速推进老年代，随后被 LRU 淘汰直接把老年代变成垃圾制造机，引发频繁 Full GC（老年代全局停顿式回收）导致请求雪崩；反模式三：让客户端缓存直接耦合服务端落盘压缩格式，导致通信协议与存储引擎绑定死锁、难以独立演进。",
+    "date": "2026-12-16",
+    "evidence_quote": "因此，对于高并发的缓存应用，应该避免采用JVM的分带管理内存，或者可以说，GC内存回收机制的开销和效率并不能满足高并发情形下的内存管理的需求。由于JVM虚拟机的强制管理内存的限制，此时我们可以将对象序列化存储到堆外（Off Heap），来达到绕开JVM管理内存的目的，例如Ehcache，BigMemory等第三方技术便是如此。",
+    "id": "p-81d3cb71",
+    "level": "L3",
+    "lifecycle": "classic",
+    "plain_summary": "解决高并发下特征堆内缓存引发Full GC、全量同步慢的问题，用推拉增量同步加堆外缓存稳住毫秒级响应。",
+    "role": "高并发特征服务与Java架构工程师",
+    "source_title": "美团技术团队：人工智能在线特征系统中的数据存取技术",
+    "source_url": "https://tech.meituan.com/2017/07/06/online-feature-system.html",
+    "sub_tags": [
+      "集群高可用、多活与灾备"
+    ],
+    "template": "# 在线特征「推拉增量同步 + 堆外客户端缓存」四步治理模板\n\n# [第一步] 数据同步模式定型（冷热与体积决定走本地副本还是客户端缓存）\nreplica_and_cache_strategy:\n  target_tp99_ms: {{tp99_sla_ms}}          # TP99（99%请求耗时的上限）业务 SLA 红线\n  sync_architecture: \"{{sync_mode}}\"       # 同步骨架：push_and_pull（推拉结合，Push提时效、Pull保冷启全量与幂等）\n\n# [第二步] Pull（幂等拉取）增量 Diff 协议选型（二选一）\nincremental_diff_protocol:\n  selected_protocol: \"{{diff_protocol}}\"   # 可选：redolog_merge（批量/微批更新）或 merkle_tree（高频实时更新）\n  redolog_config:\n    version_source: \"monotonic_id_or_distributed_seq\" # 单口串行自增或分布式ID生成器分配递增版本号\n    max_queue_length: {{redolog_max_len}}  # 更新队列长度上限；超限触发两两 Merge（队列减半、取较大版本号并集）\n  merkle_tree_config:\n    interaction_complexity: \"O(logN)\"      # 从根节点递归比对子节点哈希，直到定位叶子节点变更（免维护RedoLog）\n\n# [第三步] 客户端通用缓存抽象与协议解耦\nclient_cache_abstraction:\n  pipeline_decoupling:\n    - \"1. 抽离通用读写原语 search_cache 与 update_cache，隔离 Thrift/HTTP 与同步/异步调用顺序差异。\"\n    - \"2. 异步接口在 Future 二次取数阶段完成 update_cache 与 merge_data，避免业务重复造轮子。\"\n  codec_isolation: \"客户端通信协议与压缩独立于服务端落盘格式，按本地高频读写优先时间于空间\"\n\n# [第四步] 斩断 JVM 老年代垃圾管道（堆内 LRU 迁往堆外内存）\njvm_memory_governance:\n  cache_memory_mode: \"{{cache_memory_mode}}\" # 生产高 QPS 必填 off_heap（堆外内存，绕开JVM分代GC）\n  offheap_engine: \"{{offheap_framework}}\"    # 如 Ehcache / BigMemory（对象序列化存储至堆外，免除LRU引发Full GC）\n  verification_step: \"压测峰值 QPS 下观测 Young GC 频次与老年代增长斜率，确认无周期性 Full GC 毛刺\"",
+    "title": "在线特征内存副本同步与JVM堆外客户端缓存治理模板",
+    "topic": "大数据平台架构与成本",
+    "tuning_tips": "关键参数权衡如下：1) RedoLog 有界队列上限（max_queue_length）调大：能更久保留精确增量、减少同步冗余数据量，但数据源侧更新队列内存占用上升，且在实时高频写入下仍会迅速填满退化；上限调小并触发两两 Merge 后队列长度直接减半、内存可控，代价是队列早期版本合并后算出的 Diff 会夹带少量已同步过的冗余数据（不影响最终一致性）。2) 同步协议切换：若从批量/微批更新演进为高频实时更新，RedoLog 会高频触发 Merge 退化导致效率下降，应切换为 Merkle Tree（哈希树快速比对差异），用最多 LogN 次网络交互精准定位变更叶子节点。3) 客户端缓存空间与压缩权衡：客户端处于存储金字塔顶端且读写极频繁，调高压缩强度虽省本地内存但会拖慢每次本地读写，应优先时间于空间，并用堆外内存（Off-Heap）承接 LRU 淘汰，换取高 QPS 下无 Full GC 停顿的稳定延迟（代价是增加了对象跨堆外序列化的开销）。",
+    "use_case": "适用于特征/标签数据需放进业务方本地内存以消除远端网络 IO（如单次请求拉取上千条商户或广告主特征），或在数据总量太大无法全量镜像、冷热分明且时效要求适中时套用客户端缓存的场景。当全量 Pull 同步耗时过长、实时更新导致差异日志膨胀，或高 QPS 下 JVM 堆内缓存淘汰触发频繁 Full GC 导致响应突破 {{tp99_sla_ms}}ms 时，使用本模板完成增量 Diff 同步与堆外内存隔离改造。",
+    "variables": [
+      {
+        "description": "服务 TP99 延迟红线（毫秒），如 10",
+        "name": "tp99_sla_ms"
+      },
+      {
+        "description": "内存副本同步模式，建议填 push_and_pull（MQ推提时效+Pull保幂等与冷启）",
+        "name": "sync_mode"
+      },
+      {
+        "description": "增量比对协议，批量/微批更新填 redolog_merge，高频实时更新填 merkle_tree",
+        "name": "diff_protocol"
+      },
+      {
+        "description": "RedoLog 更新队列最大长度阈值，超限触发两两合并减半，如按内存预算设为 10000 或 50000",
+        "name": "redolog_max_len"
+      },
+      {
+        "description": "客户端缓存内存位置，高 QPS 场景务必填 off_heap 绕开 JVM 分代回收",
+        "name": "cache_memory_mode"
+      },
+      {
+        "description": "堆外缓存实现框架选型，如 Ehcache 或 BigMemory",
+        "name": "offheap_framework"
+      }
+    ],
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W51"
+  },
+  {
+    "anti_pattern": "反模式一：将多个业务线的特征人工塞进固定大分组，导致每条业务线在线查询都必须拉取和反序列化用不上的冗余大 Value，不仅打满网卡带宽，还可能因大 Value 无法常驻内存被迫触发磁盘查找；反模式二：在训练样本生成环节绕开线上特征快照，由业务方各写一套离线 SQL 和线下算子，导致配置文件、更新时机与算子口径三重不一致，模型离线指标提升但线上 ABTest 效果却出现反转或衰减。",
+    "date": "2026-12-16",
+    "evidence_quote": "因此，特征平台设计了智能分组，打破之前固定分组的形式……基于存储和性能的折中考虑，平台建立了两种分组类型：业务分组和公共分组……在特征获取之前需要对特征分组进行合并，将特征尽量放在同一个分组中进行获取，从而减少访问KV存储的次数，提升特征获取性能……通过实时收集在线Serving输出的特征快照，经过一定的规则处理，将结果数据输出到Hive表，作为离线训练样本的基础数据源，提供一致性特征样本，保障在线、离线数据口径一致。",
+    "id": "p-4dd29b71",
+    "level": "L3",
+    "lifecycle": "classic",
+    "plain_summary": "专治特征大 Value 拖垮 KV 集群及离在线口径不一的顽疾，通过业务与公共分组动态拆分、请求分组合并及在线快照回流，同时稳住吞吐与模型效果。",
+    "role": "大数据特征平台与算法工程架构师",
+    "source_title": "美团技术团队：美团外卖特征平台的建设与实践",
+    "source_url": "https://tech.meituan.com/2021/03/04/FeaturePlatform-in-MTWaimai.html",
+    "sub_tags": [
+      "大数据 FinOps 与降本增效",
+      "数据血缘、质量与 DQC"
+    ],
+    "template": "# ============================================================\n# 1. 在线 KV 特征智能分组与读取合并治理策略\n# ============================================================\nfeature_grouping_policy:\n  tenant_id: \"{{biz_tenant_id}}\"\n  group_types:\n    biz_group:\n      role: \"存放本业务线独享特征，保证在线读取所拉即所用\"\n      migration_trigger: \"当某特征被多个业务线同时引用时，自动从业务分组迁出至公共分组以省存储\"\n    public_group:\n      role: \"存放多业务线高频共用特征，避免相同特征在多业务分组重复存储\"\n      max_public_groups: {{max_public_group_count}}  # 严格控制公共分组数量上限，防止读写次数膨胀\n  pre_fetch_optimization:\n    enable_group_merge: true             # 读取前合并同批次所需特征的所属分组，降低 KV 交互次数\n    max_merged_batch_limit: {{merge_group_batch_limit}}  # 单次合并访问的分组或特征批量上限\n    async_rpc_aggregation: true          # 多特征数据源采用异步并行获取与 RPC 聚合\n\n# ============================================================\n# 2. 基于元数据序号的动态序列化与离在线一致性闭环 Runbook\n# ============================================================\n# 步骤一：校验特征动态序列化元数据契约（替代静态 Proto 编译发布）\n#   - 写入端：按特征元数据接口查询特征序号与类型，动态填充 Protobuf 键值序号并紧凑压缩存储\n#   - 读取端：解析键序号后查元数据确定定长/变长类型，实现新增特征配置化热生效且无反射性能损耗\n\n# 步骤二：校验离在线一致性三大防线\nconsistency_pipeline:\n  # 防线 1（样本同源）：优先消费线上 Serving 实时回流的特征快照 Hive 表，消除更新时机差\n  primary_label_source_table: \"{{consistency_sample_table}}\"\n  # 防线 2（算子共用）：新特征实验补录加工必须复用平台统一基础/自定义算子库\n  shared_operator_registry: true\n  # 防线 3（配置与模型同包上线）：MFDL 描述文件与模型权重打包联动，禁止线上线下分离维护\n  model_bundle:\n    mfdl_config_version: \"{{mfdl_config_version}}\"\n    bundle_deploy_mode: \"one_click_pack_and_hot_load\"  # 离线训练完毕后随模型一键打包推送线上热加载",
+    "title": "在线KV特征智能分组合并及离在线一致性工程治理模板",
+    "topic": "大数据平台架构与成本",
+    "tuning_tips": "在特征分组与一致性架构调优中：1. 公共分组上限（max_public_group_count）调小会把共用特征留在各自业务分组，换来低查询次数但显著推高 KV 存储冗余成本；调大则能压低存储空间，代价是单次在线请求需同时读更多公共分组，KV 读写 QPS 放大；2. 请求分组合并可把最坏情况的 4 个分组压减至 2 个（KV 访问量直接减半），但合并批次上限（merge_group_batch_limit）若设得过大，单包大 Value 体积膨胀会拖慢序列化/反序列化并挤占网卡带宽，需按单组特征字节大小动态权衡；3. 一致性特征快照优先作为主数据源，仅在探索完全不在快照中的新实验特征时再做局部实验特征补录关联。",
+    "use_case": "适用于推荐、广告、搜索等多业务线并行迭代、接入近50种特征维度且面临在线 KV 存储大 Value 带宽打满及模型离在线特征 Diff 痛点的场景。通过特征分组（把同维度多个特征打包为一个KV值减少Key数）中的业务/公共动态拆分、Protobuf动态序列化（按元数据序号动态编解码，免去重新编译发布JAR）以及基于 MFDL（模型特征自描述语言，配置化描述特征计算与转换）和线上特征快照回流的一体化链路，兼顾高并发低延时存取与特征全生命周期复用。",
+    "variables": [
+      {
+        "description": "接入特征平台的业务线或租户标识（如推荐、广告或搜索子业务线），用于隔离业务专属分组",
+        "name": "biz_tenant_id"
+      },
+      {
+        "description": "允许设立的公共分组数量上限，需在减少多业务重复存储与控制 KV 单次读取次数之间折中取值",
+        "name": "max_public_group_count"
+      },
+      {
+        "description": "在线读取阶段执行分组合并时允许收敛的批次或单组特征上限，避免单个 KV Value 过大影响网卡与内存命中",
+        "name": "merge_group_batch_limit"
+      },
+      {
+        "description": "在线 Serving 预测阶段实时收集并落地至 Hive 的一致性特征快照表名，用作离线训练主数据源",
+        "name": "consistency_sample_table"
+      },
+      {
+        "description": "与模型文件绑定的 MFDL 特征配置版本号，需在离线训练完成时与模型一同打包并热加载至线上服务",
+        "name": "mfdl_config_version"
+      }
+    ],
+    "vendor": "美团技术团队",
+    "vendor_id": "meituan",
+    "week_key": "2026-W51"
+  },
+  {
+    "anti_pattern": "反模式是在写入前用 Spark/MapReduce 将全部标签拼成巨型 JSON 再导入 Elasticsearch 宽表，或全库无差别使用 Unique Key 模型做整表覆盖。在日增百亿级记录下，一旦某个标签出现脏数据就会导致整批离线合并失败、阻断下游营销服务，且每次局部变更都要重写整张宽表；若未对高频筛选标签建立 Bitmap 索引，700+ QPS 的高并发圈人查询会退化为全分片扫描，引发查询响应大幅抖动。",
+    "date": "2026-12-22",
+    "evidence_quote": "Apache Doris arranges tag data with its data models, which process data fast and smoothly. The aforementioned merging step can be done by the Aggregate Key model, which aggregates tag data based on the specified Aggregate Key upon data ingestion. The Unique Key model is handy for partial column updates. Again, all you need is to specify the Unique Key. This enables swift and flexible data updating and saves you from the trouble of replacing the entire flat table. You can also put your detailed data into a Duplicate model to speed up certain queries.",
+    "id": "p-ab2d8c0f",
+    "level": "L2",
+    "lifecycle": "classic",
+    "plain_summary": "专治 Spark/MR 合并大宽表耗时久且单标签异常中断服务的痛点，用 Doris 三模型替代离线合并并靠位图索引支撑秒级高并发圈人。",
+    "role": "OLAP 数仓建模与实时标签研发工程师",
+    "source_title": "Apache Doris speeds up data reporting, tagging, and data lake analytics - Apache Doris",
+    "source_url": "https://doris.apache.org/blog/apache-doris-speeds-up-data-reporting-tagging-and-data-lake-analytics/",
+    "sub_tags": [
+      "OLAP 引擎（Doris / StarRocks / CK）",
+      "Spark 离线调优与防倾斜"
+    ],
+    "template": "-- 1. 标签聚合层：采用 Aggregate Key 模型在写入时完成标签合并，替代离线 Spark/MR 合并大宽表\nCREATE TABLE IF NOT EXISTS {{db_name}}.{{agg_tag_table}} (\n    {{entity_id_col}} BIGINT NOT NULL COMMENT '客户唯一标识',\n    {{tag_type_col}} VARCHAR(64) NOT NULL COMMENT '标签维度分类',\n    {{tag_value_col}} VARCHAR(128) REPLACE COMMENT '最新标签值（写入时按 Aggregate Key 自动聚合）',\n    INDEX idx_{{tag_type_col}}_bitmap ({{tag_type_col}}) USING BITMAP COMMENT 'Bitmap 索引加速客群交并圈选'\n)\nAGGREGATE KEY({{entity_id_col}}, {{tag_type_col}})\nDISTRIBUTED BY HASH({{entity_id_col}}) BUCKETS {{bucket_num}}\nPROPERTIES (\n    \"replication_num\" = \"{{replication_num}}\"\n);\n\n-- 2. 局部更新标签层：采用 Unique Key 模型，支持按主键局部列灵活更新，避免整张宽表重建\nCREATE TABLE IF NOT EXISTS {{db_name}}.{{unique_tag_table}} (\n    {{entity_id_col}} BIGINT NOT NULL COMMENT '客户唯一标识',\n    {{tag_value_col}} VARCHAR(128) COMMENT '高频变更的用户属性或标签列'\n)\nUNIQUE KEY({{entity_id_col}})\nDISTRIBUTED BY HASH({{entity_id_col}}) BUCKETS {{bucket_num}}\nPROPERTIES (\n    \"replication_num\" = \"{{replication_num}}\"\n);\n\n-- 3. 行为明细层：采用 Duplicate 模型保留原始明细，加速明细下钻查询\nCREATE TABLE IF NOT EXISTS {{db_name}}.{{detail_table}} (\n    {{entity_id_col}} BIGINT NOT NULL COMMENT '客户唯一标识',\n    {{event_time_col}} DATETIME NOT NULL COMMENT '行为发生时间',\n    {{tag_type_col}} VARCHAR(64) COMMENT '关联行为标签'\n)\nDUPLICATE KEY({{entity_id_col}}, {{event_time_col}})\nDISTRIBUTED BY HASH({{entity_id_col}}) BUCKETS {{bucket_num}}\nPROPERTIES (\n    \"replication_num\" = \"{{replication_num}}\"\n);",
+    "title": "Apache Doris 客群标签三模型分层建模与 Bitmap 高并发圈人模板",
+    "topic": "OLAP 引擎与查询加速",
+    "tuning_tips": "在日增百亿级数据规模下，Buckets（物理分桶并行切分单元）调大可提升并发写入与扫描并行度，但过大导致单桶过碎会增加元数据调度与小文件开销；Buckets 调小可降低文件数，但会导致单节点并发度受限、圈人延迟上升。replication_num（数据副本容灾份数）调大可提升高可用与高并发读冗余，但会成倍增加存储与写入放大成本，生产常规取 3 副本。选型上按局部列高频更新用 Unique Key、写时固定指标合并用 Aggregate Key、原始行为下钻用 Duplicate、等值交并过滤加 Bitmap 索引拆分建模，避免单表承担全部读写压力。",
+    "use_case": "适用于日增百亿级记录、存量近 PB 级且需支撑 700+ QPS（每秒查询请求数）客群圈选的金融科技或营销标签场景。当旧架构依赖 Spark/MR 离线合并 JSON 再灌入 Elasticsearch 时，单标签脏数据就会导致全链路中断且耗时达 4 小时；此时可通过 Doris 的 Aggregate Key 模型（按聚合键写时自动汇总指标）、Unique Key 模型（按主键支持局部列更新）与 Duplicate 模型（保留明细不预聚合的存储模型）分工承接，并结合 Bitmap 索引（位图结构加速多标签交并查询）将入库缩短至 1 小时、圈人压入秒级。",
+    "variables": [
+      {
+        "description": "目标业务库名，按环境或业务域命名（如 prod_tag_dw）",
+        "name": "db_name"
+      },
+      {
+        "description": "写时自动聚合的标签表名（如 dws_cust_tag_agg）",
+        "name": "agg_tag_table"
+      },
+      {
+        "description": "客户或实体主键列名，需选高基数均衡分布列（如 cust_id）",
+        "name": "entity_id_col"
+      },
+      {
+        "description": "标签分类维度列名，适合配合 Bitmap 索引做等值过滤（如 tag_code）",
+        "name": "tag_type_col"
+      },
+      {
+        "description": "标签取值列名，用于存储最新或待更新的标签内容（如 tag_val）",
+        "name": "tag_value_col"
+      },
+      {
+        "description": "Hash 分桶数，按单表数据量与集群 BE 节点数规划（如 32 或 64）",
+        "name": "bucket_num"
+      },
+      {
+        "description": "表数据副本数，生产高可用场景通常取 3，测试环境可取 1",
+        "name": "replication_num"
+      },
+      {
+        "description": "支持局部列更新的标签宽表名（如 dwd_cust_profile_uk）",
+        "name": "unique_tag_table"
+      },
+      {
+        "description": "保留原始明细的行为表名，用于明细下钻（如 dwd_cust_event_dup）",
+        "name": "detail_table"
+      },
+      {
+        "description": "行为发生时间列名，作为 Duplicate 模型排序键辅助范围过滤（如 event_ts）",
+        "name": "event_time_col"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W52"
+  },
+  {
+    "anti_pattern": "1. 上线只写 `INSERT INTO ... SELECT ...` 业务 SQL，完全不配 `table.exec.state.ttl` 和 `idle-timeout`；\n2. 把 `execution.checkpointing.interval` 设成 5 秒，导致作业大半时间都在做快照触发反压。",
+    "date": "2026-12-31",
+    "evidence_quote": "Standardizing Flink SQL platform configurations including checkpointing, state TTL, and idle timeout guards production streaming jobs against state explosion and stalled watermarks.",
+    "id": "p-371dc939",
+    "level": "L1",
+    "lifecycle": "classic",
+    "plain_summary": "新人写好第一条 Flink SQL 上生产前直接套用这份基线参数，一键避开状态无限膨胀、Watermark 卡死和重启丢状态三大常见事故。",
+    "role": "实时数仓开发工程师",
+    "source_title": "阿里云 Apache Flink 社区：B 站（Bilibili）实时计算平台架构与 Flink SQL 治理实践",
+    "source_url": "https://www.alibabacloud.com/blog/architecture-and-practices-of-bilibilis-real-time-platform_596676",
+    "sub_tags": [
+      "Flink 状态、Checkpoint 与反压",
+      "实时数仓与维表关联"
+    ],
+    "template": "-- ============================================================\n-- Flink SQL L1 生产安全基线配置（作业：{{job_name}}）\n-- ============================================================\nSET 'pipeline.name' = '{{job_name}}';\nSET 'table.local-time-zone' = 'Asia/Shanghai';\n\n-- 1. 开启 Checkpoint 容错与外部保留（防重启状态清零）\nSET 'execution.checkpointing.interval' = '{{cp_interval}}';\nSET 'execution.checkpointing.mode' = 'EXACTLY_ONCE';\nSET 'execution.checkpointing.timeout' = '{{cp_timeout}}';\nSET 'execution.checkpointing.min-pause' = '30s';\nSET 'execution.checkpointing.externalized-checkpoint-retention' = 'RETAIN_ON_CANCELLATION';\n\n-- 2. 强制状态生存周期（按业务最大关联跨度设置，严禁不配）\nSET 'table.exec.state.ttl' = '{{state_ttl}}';\n\n-- 3. 防夜间个别 Kafka 分区空闲卡死全局 Watermark\nSET 'table.exec.source.idle-timeout' = '{{idle_timeout}}';\n\n-- 4. 微批攒写降低 RocksDB 与下游写放大\nSET 'table.exec.mini-batch.enabled' = 'true';\nSET 'table.exec.mini-batch.allow-latency' = '5s';\nSET 'table.exec.mini-batch.size' = '5000';\nSET 'table.optimizer.agg-phase-strategy' = 'TWO_PHASE';\n",
+    "title": "Flink SQL 新手上生产安全基线配置模板（Checkpoint / State TTL / 时区 / 空闲分区防卡死）",
+    "topic": "Flink 实时计算与流批一体",
+    "tuning_tips": "1. 常规大屏聚合 Checkpoint 周期设为 `60s~180s`，务必保证 `min-pause >= 30s`；\n2. `table.exec.state.ttl` 按业务真实窗口略放宽（如天级指标设 `36h`），避免刚好在跨零点前误清热点 Key。",
+    "use_case": "适用于校招/转行或首次独立上线 Flink SQL 实时指标、维表关联与双流汇聚作业的生产初始化配置。",
+    "variables": [
+      {
+        "description": "Flink 作业标准命名，如 dwd_trade_order_rt",
+        "name": "job_name"
+      },
+      {
+        "description": "Checkpoint 周期，常规推荐 60s 或 120s",
+        "name": "cp_interval"
+      },
+      {
+        "description": "Checkpoint 超时上限，如 10min",
+        "name": "cp_timeout"
+      },
+      {
+        "description": "状态过期时间，如 36h（覆盖跨天统计）",
+        "name": "state_ttl"
+      },
+      {
+        "description": "空闲分区超时，如 60s",
+        "name": "idle_timeout"
+      }
+    ],
+    "vendor": "阿里云 / MaxCompute & Flink",
+    "vendor_id": "aliyun",
+    "week_key": "2026-W53"
+  },
+  {
+    "anti_pattern": "1. 在 Flink 2.x 中仍尝试挂载旧版 `flink-conf.yaml` 或直接恢复 Flink 1.x Savepoint；\n2. 仅切换远程状态目录却不开启 `table.exec.async-state.enabled`，导致同步阻塞 IO 拖垮吞吐。",
+    "date": "2026-12-31",
+    "evidence_quote": "Users can enable asynchronous state execution for seven critical SQL operators via table.exec.async-state.enabled paired with ForSt disaggregated state backend and multi-join optimization.",
+    "id": "p-6174a1fd",
+    "level": "L2",
+    "lifecycle": "active",
+    "plain_summary": "Flink 2.0/2.1 云原生大状态与多表流式 Join 专属调优配置，一键启用 ForSt 远程状态后端、异步 SQL 状态访问与多表合并 Join。",
+    "role": "资深实时计算工程师",
+    "source_title": "Apache Flink 官方博客：Apache Flink 2.0.0（ForSt 存算分离状态管理、异步执行与物化表）",
+    "source_url": "https://flink.apache.org/2025/03/24/apache-flink-2.0.0-a-new-era-of-real-time-data-processing/",
+    "sub_tags": [
+      "存算分离与云原生调度",
+      "Flink 状态、Checkpoint 与反压"
+    ],
+    "template": "# ============================================================\n# Flink 2.1+ config.yaml & SQL 调优基线（作业：{{job_name}}）\n# ============================================================\n# 1. 启用 ForSt 存算分离状态后端（主存落远程 DFS，本地仅做轻量缓存）\nstate.backend.type: forst\nstate.backend.forst.primary-dir: {{forst_remote_dir}}\nstate.backend.forst.cache.size-based-limit: {{local_cache_mb}}mb\nexecution.checkpointing.dir: {{checkpoint_dir}}\n\n-- 2. Flink SQL 会话级开启异步状态执行与多表零中间状态 Join\nSET 'table.exec.async-state.enabled' = 'true';\nSET 'table.optimizer.multi-join.enabled' = 'true';\nSET 'table.exec.state.ttl' = '{{state_ttl}}';\nSET 'parallelism.default' = '{{parallelism}}';\n",
+    "title": "Apache Flink 2.x 存算分离 ForSt 异步状态 + Multi-Join 零中间状态调优模板",
+    "topic": "Flink 实时计算与流批一体",
+    "tuning_tips": "1. 重 IO 大状态作业至少保留 `1024mb` 以上本地块缓存，可达到传统本地状态 75%–120% 吞吐；\n2. Multi-Join 生效前提是各路 `INNER/LEFT JOIN` 共享公共 Join Key，上线前务必用 `EXPLAIN` 确认生成了 `StreamingMultiJoinOperator`。",
+    "use_case": "适用于 Kubernetes 云原生部署 Flink 2.1+ 大状态作业，以及 3 张以上共享 Join Key 的实时宽表级联 Join 状态瘦身。",
+    "variables": [
+      {
+        "description": "实时宽表作业名，如 dwd_order_wide_f21",
+        "name": "job_name"
+      },
+      {
+        "description": "ForSt 远程 DFS 状态主目录，如 oss://bucket/flink/forst",
+        "name": "forst_remote_dir"
+      },
+      {
+        "description": "TaskManager 本地缓存上限 MB，如 1024",
+        "name": "local_cache_mb"
+      },
+      {
+        "description": "Checkpoint 远端持久化路径，如 oss://bucket/flink/cp",
+        "name": "checkpoint_dir"
+      },
+      {
+        "description": "多流关联状态过期时间，如 48h",
+        "name": "state_ttl"
+      },
+      {
+        "description": "作业默认并发度，如 32",
+        "name": "parallelism"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W53"
+  },
+  {
+    "anti_pattern": "1. 在 `WHERE` 条件里写 `DATE_FORMAT(event_time, 'yyyy-MM-dd') = '...'`，破坏隐藏分区的谓词下推裁剪；\n2. 沿用 Hive 思维手工维护 `dt` 列导致后续改分区粒度必须建新表全量倒数。",
+    "date": "2026-12-31",
+    "evidence_quote": "Iceberg handles producing partition values via transforms like day(event_time), avoids reading unnecessary partitions automatically, and evolves partition specs in place without migrating historical files.",
+    "id": "p-1f47f9a4",
+    "level": "L1",
+    "lifecycle": "classic",
+    "plain_summary": "直接用 `days(event_time)` 建 Iceberg 隐藏分区表，省掉手工维护 `dt` 列，数据涨量后一条 `ALTER TABLE` 在线切按小时分区不重写老文件。",
+    "role": "大数据数仓开发工程师",
+    "source_title": "Apache Iceberg 官方文档：Hidden Partitioning（隐藏分区与零重写分区演进）",
+    "source_url": "https://iceberg.apache.org/docs/latest/partitioning/",
+    "sub_tags": [
+      "Spark 离线调优与防倾斜",
+      "湖仓一体（Paimon / Iceberg / Hudi）"
+    ],
+    "template": "-- 1. 使用隐藏分区建表（无需冗余 dt 字符串列）\nCREATE TABLE {{catalog_name}}.{{db_name}}.{{table_name}} (\n    event_id BIGINT,\n    user_id BIGINT,\n    event_type STRING,\n    payload STRING,\n    event_time TIMESTAMP\n)\nUSING iceberg\nPARTITIONED BY (days(event_time), bucket({{bucket_num}}, user_id))\nTBLPROPERTIES (\n    'format-version' = '2',\n    'write.parquet.compression-codec' = 'zstd',\n    'write.target-file-size-bytes' = '268435456'\n);\n\n-- 2. 自然按业务时间列查询即可自动分区裁剪\nSELECT event_type, COUNT(1)\nFROM {{catalog_name}}.{{db_name}}.{{table_name}}\nWHERE event_time >= TIMESTAMP '{{start_time}}'\n  AND event_time < TIMESTAMP '{{end_time}}'\nGROUP BY event_type;\n\n-- 3. 流量暴涨后零重写历史数据，在线将按天分区演进为按小时分区\nALTER TABLE {{catalog_name}}.{{db_name}}.{{table_name}}\nREPLACE PARTITION FIELD days(event_time) WITH hours(event_time);\n",
+    "title": "Apache Iceberg 隐藏分区（Hidden Partitioning）建表与零重写分区演进入门模板",
+    "topic": "湖仓一体架构",
+    "tuning_tips": "1. 单文件目标大小推荐 `256MB`（`268435456` 字节）配合 ZSTD 压缩平衡扫描速度与存储成本；\n2. 若写入端存在跨天乱序数据，建议配置 `write.distribution-mode = 'hash'` 避免单写入任务同时打开过多分区文件句柄。",
+    "use_case": "适用于从 Hive 迁移到 Apache Iceberg 的日志、埋点、交易明细表建表规范及后续在线分区粒度演进。",
+    "variables": [
+      {
+        "description": "Iceberg Catalog 名称，如 lake_iceberg",
+        "name": "catalog_name"
+      },
+      {
+        "description": "目标库名，如 dwd_log",
+        "name": "db_name"
+      },
+      {
+        "description": "目标表名，如 app_click_events",
+        "name": "table_name"
+      },
+      {
+        "description": "哈希分桶数，如 16",
+        "name": "bucket_num"
+      },
+      {
+        "description": "查询起始时间，如 2026-12-01 10:00:00",
+        "name": "start_time"
+      },
+      {
+        "description": "查询截止时间，如 2026-12-01 12:00:00",
+        "name": "end_time"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W53"
+  },
+  {
+    "anti_pattern": "1. 同时开启 `'deletion-vectors.enabled' = 'true'` 与 `'changelog-producer' = 'full-compaction'`（官方明确不兼容）；\n2. `lookup` 模式不设 `lookup.cache-max-disk-size`（默认无限制），高吞吐大表直接把容器盘打满。",
+    "date": "2026-12-31",
+    "evidence_quote": "For lookup changelog producer, bound local disk and memory with lookup.cache-max-disk-size and lookup.cache-max-memory-size, and enable precommit-compact=true to consolidate small changelog files under short checkpoint intervals.",
+    "id": "p-25aa2e0c",
+    "level": "L2",
+    "lifecycle": "classic",
+    "plain_summary": "一键配好 Paimon 主键表固定分桶、lookup 完整回撤流缓存上限以及 `precommit-compact` 合并碎小 Changelog 文件。",
+    "role": "湖仓平台研发工程师",
+    "source_title": "Apache Paimon 官方文档：Primary-Key Table Changelog Producer（none / input / lookup / full-compaction）",
+    "source_url": "https://paimon.apache.org/docs/master/primary-key-table/changelog-producer/",
+    "sub_tags": [
+      "湖仓一体（Paimon / Iceberg / Hudi）",
+      "Spark 离线调优与防倾斜",
+      "Flink 状态、Checkpoint 与反压"
+    ],
+    "template": "CREATE TABLE {{db_name}}.{{table_name}} (\n    dt STRING,\n    {{pk_col}} BIGINT,\n    {{biz_cols}},\n    update_time TIMESTAMP(3),\n    PRIMARY KEY (dt, {{pk_col}}) NOT ENFORCED\n) PARTITIONED BY (dt)\nWITH (\n    -- 固定分桶支持多写并发与稳定下游桶对齐（单桶建议 200MB~1GB）\n    'bucket' = '{{bucket_num}}',\n    'deletion-vectors.enabled' = 'true',\n    -- 上游自带完整 CDC 前后像选 input；无前像或 Partial-Update 选 lookup\n    'changelog-producer' = '{{changelog_mode}}',\n    'changelog-producer.row-deduplicate' = 'true',\n    -- lookup 模式严格限制本地内存与磁盘缓存上限，防容器 OOM/打满盘\n    'lookup.cache-max-memory-size' = '{{lookup_mem_mb}} mb',\n    'lookup.cache-max-disk-size' = '{{lookup_disk_gb}} gb',\n    'lookup.cache-file-retention' = '1 h',\n    -- 短 Checkpoint 多分桶场景合并碎小 Changelog 文件\n    'precommit-compact' = 'true',\n    'snapshot.time-retained' = '24 h'\n);\n",
+    "title": "Apache Paimon 主键表 Changelog Producer（lookup / input）与防小文件预合并生产配置模板",
+    "topic": "湖仓一体架构",
+    "tuning_tips": "1. 开启 `changelog-producer.row-deduplicate = true` 可过滤新旧值完全相同的无效更新对，直接省掉下游大量冗余计算；\n2. 分区键 `dt` 应使用不可变订单创建时间，切忌使用每次更新都在变的 `op_ts`。",
+    "use_case": "适用于 Flink 实时写入 Paimon 主键表并需要向下游流式消费输出完整 `-U/+U/-D` Changelog 的生产建表模板。",
+    "variables": [
+      {
+        "description": "Paimon 数据库名，如 dwd_trade",
+        "name": "db_name"
+      },
+      {
+        "description": "Paimon 主键表名，如 dwd_order_pk",
+        "name": "table_name"
+      },
+      {
+        "description": "业务主键列名，如 order_id",
+        "name": "pk_col"
+      },
+      {
+        "description": "业务字段定义，如 pay_amount DECIMAL(18,2), status INT",
+        "name": "biz_cols"
+      },
+      {
+        "description": "固定分桶数，如 32",
+        "name": "bucket_num"
+      },
+      {
+        "description": "Changelog 模式，可选 input 或 lookup",
+        "name": "changelog_mode"
+      },
+      {
+        "description": "lookup 内存缓存上限 MB，如 512",
+        "name": "lookup_mem_mb"
+      },
+      {
+        "description": "lookup 本地盘缓存上限 GB，如 20",
+        "name": "lookup_disk_gb"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W53"
+  },
+  {
+    "anti_pattern": "1. 在默认 MPP 流式模式下硬跑超单机内存的大表 Join ETL，遇到单 Worker 抖动或 OOM 整句失败重跑；\n2. 给高频毫秒级在线点查开启 `bsp_mode = 1`，引入不必要的 Shuffle 落盘延迟。",
+    "date": "2026-12-31",
+    "evidence_quote": "With BSP mode enabled, ByConity splits queries into stages linked by shuffle, retries failed tasks automatically instead of restarting the whole query, and reduces per-node memory pressure by increasing worker parallelism.",
+    "id": "p-0c932b6e",
+    "level": "L1",
+    "lifecycle": "classic",
+    "plain_summary": "在 ByConity 中开启 BSP 阶段切分与任务级自动重试，让原本容易 OOM 或整句重跑的 ClickHouse 复杂 ETL 稳定跑通。",
+    "role": "数仓与平台开发工程师",
+    "source_title": "字节跳动开源 ByConity 官方文档：BSP 任务级容错模式与大规模 ELT 执行引擎",
+    "source_url": "https://byconity.github.io/docs/elt/elt-introduction",
+    "sub_tags": [
+      "存算分离与云原生调度"
+    ],
+    "template": "-- ============================================================\n-- ByConity BSP 容错模式重型 ELT 执行模板（目标表：{{target_table}}）\n-- ============================================================\nINSERT INTO {{db_name}}.{{target_table}}\nSELECT\n    {{select_expr}}\nFROM {{db_name}}.{{source_table}} a\nLEFT JOIN {{db_name}}.{{dim_table}} b ON a.{{join_key}} = b.{{join_key}}\nWHERE a.dt = '{{biz_date}}'\nSETTINGS\n    -- 1. 开启 BSP 执行模式，按 Shuffle 拆分为多 Stage 支持 Task 级重试\n    bsp_mode = 1,\n    -- 2. 单 Task 失败最大重试次数（避免整条长耗时 SQL 重头再来）\n    bsp_max_retry_num = {{max_retry}},\n    -- 3. 调大分布式调度并发，将单机内存峰值摊薄到多 Worker\n    distributed_max_parallel_size = {{worker_parallelism}},\n    -- 4. 压缩中间 Shuffle 文件，降低落盘与网络带宽开销\n    spill_compression_codec = 'LZ4',\n    max_execution_time = {{timeout_sec}};\n",
+    "title": "字节跳动开源 ByConity 云原生 BSP 容错 ELT 作业入门调优模板",
+    "topic": "大数据平台架构与成本",
+    "tuning_tips": "1. BSP 模式专为重型批处理 ELT 打造，在线低延迟点查仍保持默认 MPP 流水线模式；\n2. 若单个 Task 仍报内存超限，优先调大 `distributed_max_parallel_size` 细分分片，而非一味调高单机内存上限。",
+    "use_case": "适用于基于字节跳动开源 ByConity 执行分钟/小时级复杂多表关联、大宽表回刷与存算分离 ELT 加工任务。",
+    "variables": [
+      {
+        "description": "ByConity 数据库名，如 dws_growth",
+        "name": "db_name"
+      },
+      {
+        "description": "目标宽表名，如 dws_user_order_di",
+        "name": "target_table"
+      },
+      {
+        "description": "查询聚合字段列表，如 a.dt, a.user_id, sum(a.amount)",
+        "name": "select_expr"
+      },
+      {
+        "description": "主事实表名，如 dwd_order_detail",
+        "name": "source_table"
+      },
+      {
+        "description": "关联维表名，如 dim_user_profile",
+        "name": "dim_table"
+      },
+      {
+        "description": "关联键，如 user_id",
+        "name": "join_key"
+      },
+      {
+        "description": "业务日期分区，如 2026-12-01",
+        "name": "biz_date"
+      },
+      {
+        "description": "单任务最大重试次数，如 3",
+        "name": "max_retry"
+      },
+      {
+        "description": "并发 Worker 数，如 16",
+        "name": "worker_parallelism"
+      },
+      {
+        "description": "查询超时秒数，如 3600",
+        "name": "timeout_sec"
+      }
+    ],
+    "vendor": "字节跳动 / 火山引擎",
+    "vendor_id": "bytedance",
+    "week_key": "2026-W53"
+  },
+  {
+    "anti_pattern": "1. 将左表分区过滤条件误写在 LEFT OUTER JOIN 的 ON 子句里，且不跑 EXPLAIN 直接发布上线；\n2. 对正在持续实时写入的分区或事务表强行执行 MERGE SMALLFILES 导致冲突或失败。",
+    "date": "2026-12-31",
+    "evidence_quote": "SET odps.merge.cross.paths=true; SET odps.merge.smallfile.filesize.threshold=128; SET odps.merge.max.filenumber.per.instance = 2000;",
+    "id": "p-91390a59",
+    "level": "L1",
+    "lifecycle": "classic",
+    "plain_summary": "一套上线前就能直接复制的离线数仓“防全表扫描 + 查小文件 + 安全合并”标准 SQL 模板，帮新人 3 分钟做完上线体检。",
+    "role": "离线数仓开发工程师",
+    "source_title": "阿里云 MaxCompute 官方文档：小文件巡检与 MERGE SMALLFILES 治理",
+    "source_url": "https://www.alibabacloud.com/help/en/maxcompute/user-guide/merge-small-files",
+    "sub_tags": [
+      "Spark 离线调优与防倾斜"
+    ],
+    "template": "-- =====================================================================\n-- 离线数仓上线体检与小文件治理模板（MaxCompute / 通用离线数仓参考）\n-- =====================================================================\n\n-- 1. 上线前强制 EXPLAIN 检查分区剪裁（确认 Data source 仅含目标分区）\nEXPLAIN\nSELECT a.{{biz_key}}, a.{{metric_col}}, b.{{dim_col}}\nFROM {{fact_table}} a\nLEFT OUTER JOIN (\n  SELECT {{join_key}}, {{dim_col}}\n  FROM {{dim_table}}\n  WHERE ds = '{{bizdate}}'\n) b\n  ON a.{{join_key}} = b.{{join_key}}\nWHERE a.ds = '{{bizdate}}';   -- 主表分区条件必须放 WHERE，禁止放 LEFT JOIN 的 ON 中\n\n-- 2. 巡检目标分区小文件（触发阈值：FileNum > 100 且 avg_size < 64 MB）\nDESC EXTENDED {{target_table}} PARTITION (ds='{{bizdate}}');\n\n-- 3. 执行安全小文件合并（注：事务表请改用 COMPACTION；持续写入中的分区先停写）\nSET odps.merge.cross.paths = true;\nSET odps.merge.smallfile.filesize.threshold = 128;      -- 小于 128 MB 的文件纳入合并\nSET odps.merge.maxmerged.filesize.threshold = 500;      -- 合并后单文件上限 500 MB\nSET odps.merge.max.filenumber.per.instance = 2000;      -- 单实例最大合并文件数\n\nALTER TABLE {{target_table}} PARTITION (ds='{{bizdate}}') MERGE SMALLFILES;",
+    "title": "离线数仓分区剪裁检查与小文件合并日常治理 SQL 模板（EXPLAIN + MERGE SMALLFILES）",
+    "topic": "离线数仓建模与调优",
+    "tuning_tips": "1. 先看 `DESC EXTENDED` 的 `FileNum` 与 `PhysicalSize`，确认满足 >100 文件且均值 <64 MB 再执行合并，避免无谓消耗按量算力；\n2. 若日常批处理反复产生小文件，源头应把 `INSERT INTO` 改为 `INSERT OVERWRITE` 并给 Tunnel 客户端攒满 64 MB 缓冲再上传。",
+    "use_case": "适用于 MaxCompute / Hive 离线数仓新任务上线前核验分区剪裁是否生效，以及对文件数超过 100 且均值小于 64 MB 的历史分区执行安全合并。",
+    "variables": [
+      {
+        "description": "左表事实表名，如 dwd_trd_ord_1d",
+        "name": "fact_table"
+      },
+      {
+        "description": "右表维度表名，如 dim_seller_df",
+        "name": "dim_table"
+      },
+      {
+        "description": "待巡检和合并小文件的目标表名",
+        "name": "target_table"
+      },
+      {
+        "description": "业务日期分区值，如 20261231",
+        "name": "bizdate"
+      },
+      {
+        "description": "事实表业务主键列",
+        "name": "biz_key"
+      },
+      {
+        "description": "关联字段名，如 seller_id",
+        "name": "join_key"
+      },
+      {
+        "description": "核心度量指标列",
+        "name": "metric_col"
+      },
+      {
+        "description": "关联取出的维度属性列",
+        "name": "dim_col"
+      }
+    ],
+    "vendor": "阿里云 / MaxCompute & Flink",
+    "vendor_id": "aliyun",
+    "week_key": "2026-W53"
+  },
+  {
+    "anti_pattern": "1. 每天直接写 `WHERE dt BETWEEN T-365 AND T-1 GROUP BY shop_id` 全量重扫一整年历史分区；\n2. 滚动累加时忘记扣减 `T-366` 出窗分区，导致累计值无限滚动膨胀失真。",
+    "date": "2026-12-31",
+    "evidence_quote": "Subsequent online tasks can then join the T-2 day table a with the table_xxx_di table and perform another GROUP BY. This reduces the number of partitions read daily from 365 to 2.",
+    "id": "p-5cebe99d",
+    "level": "L1",
+    "lifecycle": "classic",
+    "plain_summary": "统计近 1 年累计指标别再天天扫 365 个分区！用这套滚动累计表模板每天只读 2~3 个分区，算力成本立省 95%。",
+    "role": "数仓建模工程师",
+    "source_title": "阿里云 MaxCompute 官方文档：离线数仓 SQL 数据倾斜系统调优",
+    "source_url": "https://www.alibabacloud.com/help/en/maxcompute/user-guide/data-skew-tuning",
+    "sub_tags": [
+      "Spark 离线调优与防倾斜"
+    ],
+    "template": "-- =====================================================================\n-- 365 天滚动累计表（Rolling Table）标准增量建模模板\n-- 目标：将每日扫描 365 个分区优化为仅扫描 T-2 快照 + T-1 增量 + T-366 出窗分区\n-- =====================================================================\n\n-- 1. 建表（保留 7 天滚动快照即可，控制存储成本）\nCREATE TABLE IF NOT EXISTS {{rolling_table}} (\n  {{entity_id}}   STRING COMMENT '统计主体ID（如 shop_id / user_id）',\n  last_update_ds  STRING COMMENT '最近一次有数据更新的业务日期',\n  win_365d_val    BIGINT COMMENT '近 365 天滚动累计指标值'\n)\nPARTITIONED BY (ds STRING COMMENT '业务日期分区 YYYYMMDD')\nLIFECYCLE 7;\n\n-- 2. 每日增量滚动作业（开启防 GROUP BY 倾斜参数）\nSET odps.sql.groupby.skewindata = true;\n\nINSERT OVERWRITE TABLE {{rolling_table}} PARTITION (ds = '{{bizdate}}')\nSELECT\n  aa.{{entity_id}},\n  aa.last_update_ds,\n  aa.win_365d_val - COALESCE(bb.day_val, 0) AS win_365d_val   -- 扣减滑出 365 天窗口的 T-366 值\nFROM (\n  SELECT\n    {{entity_id}},\n    MAX(last_update_ds) AS last_update_ds,\n    SUM(win_365d_val)   AS win_365d_val\n  FROM (\n    -- 当日新增分区\n    SELECT {{entity_id}}, ds AS last_update_ds, SUM({{metric_col}}) AS win_365d_val\n    FROM {{daily_dwd_table}}\n    WHERE ds = '{{bizdate}}'\n    GROUP BY {{entity_id}}, ds\n    UNION ALL\n    -- 昨日滚动快照（剔除超过 365 天未活跃的僵尸主体）\n    SELECT {{entity_id}}, last_update_ds, win_365d_val\n    FROM {{rolling_table}}\n    WHERE ds = '{{bizdate_minus_1}}'\n      AND last_update_ds >= '{{bizdate_minus_365}}'\n  ) t\n  GROUP BY {{entity_id}}\n) aa\nLEFT OUTER JOIN (\n  -- 刚好滑出窗口的 366 天前分区，用于精准扣减\n  SELECT {{entity_id}}, SUM({{metric_col}}) AS day_val\n  FROM {{daily_dwd_table}}\n  WHERE ds = '{{bizdate_minus_366}}'\n  GROUP BY {{entity_id}}\n) bb\n  ON aa.{{entity_id}} = bb.{{entity_id}}\nWHERE aa.win_365d_val - COALESCE(bb.day_val, 0) > 0;",
+    "title": "离线数仓 365 天历史指标「滚动累计表（Rolling Table）」增量建模与防倾斜 SQL 模板",
+    "topic": "离线数仓建模与调优",
+    "tuning_tips": "1. 仅适用于可加性指标（如累计天数、订单数、GMV）；若为去重 UV，可把累加列换成 RoaringBitmap 聚合状态；\n2. 建议每月或上游重刷历史后定时做一次全量校准校验，防止累计误差长期漂移。",
+    "use_case": "适用于统计近 30/90/365 天商户营业天数、用户活跃天数或长周期累计消费指标，替代每天全量重扫历史分区的重型 GROUP BY 作业。",
+    "variables": [
+      {
+        "description": "滚动累计目标表名，如 dws_shop_365d_df",
+        "name": "rolling_table"
+      },
+      {
+        "description": "上游每日增量明细表名，如 dwd_shop_open_di",
+        "name": "daily_dwd_table"
+      },
+      {
+        "description": "统计主体主键列，如 shop_id",
+        "name": "entity_id"
+      },
+      {
+        "description": "可加性日指标列，如 is_open",
+        "name": "metric_col"
+      },
+      {
+        "description": "当日业务分区 YYYYMMDD",
+        "name": "bizdate"
+      },
+      {
+        "description": "昨日业务分区 YYYYMMDD",
+        "name": "bizdate_minus_1"
+      },
+      {
+        "description": "365 天前分区 YYYYMMDD",
+        "name": "bizdate_minus_365"
+      },
+      {
+        "description": "刚好滑出窗口的 366 天前分区 YYYYMMDD",
+        "name": "bizdate_minus_366"
+      }
+    ],
+    "vendor": "阿里云 / MaxCompute & Flink",
+    "vendor_id": "aliyun",
+    "week_key": "2026-W53"
+  },
+  {
+    "anti_pattern": "1. 在集群全局配置中常开 `spark.sql.parquet.mergeSchema=true`，导致读取海量文件时 Driver 遍历 Footer 元数据超时或 OOM；\n2. 直接传入子分区路径却不传 `basePath`，导致读取出的 DataFrame 悄悄丢失分区列。",
+    "date": "2026-12-31",
+    "evidence_quote": "When path/to/table/gender=male is the path of the data and users set basePath to path/to/table/, gender will be a partitioning column.",
+    "id": "p-f9ec9922",
+    "level": "L1",
+    "lifecycle": "classic",
+    "plain_summary": "新手写 PySpark / Spark SQL 读 Hive Parquet 表最容易丢分区列、吞前导零或读到旧缓存；照这套安全读写基线配好即可一键避坑。",
+    "role": "Spark 离线开发工程师",
+    "source_title": "Apache Spark SQL 官方文档：Parquet 数据源分区发现与元数据管理",
+    "source_url": "https://spark.apache.org/docs/latest/sql-data-sources-parquet.html",
+    "sub_tags": [
+      "Spark 离线调优与防倾斜",
+      "大数据 FinOps 与降本增效",
+      "数据血缘、质量与 DQC"
+    ],
+    "template": "# =====================================================================\n# Spark SQL Parquet 分区表安全读写入门基线（PySpark）\n# =====================================================================\nfrom pyspark.sql import SparkSession\n\nspark = (\n    SparkSession.builder\n    .appName(\"{{job_name}}\")\n    # 1. 保持默认向量化 Parquet 解析，避免退化到慢速 Hive SerDe\n    .config(\"spark.sql.hive.convertMetastoreParquet\", \"true\")\n    # 2. 全局关闭昂贵的 mergeSchema，仅在单次历史回溯读取按需开启\n    .config(\"spark.sql.parquet.mergeSchema\", \"false\")\n    # 3. 关闭分区列自动类型推断，防止 '001' / '20261231' 被错误转成 INT\n    .config(\"spark.sql.sources.partitionColumnTypeInference.enabled\", \"false\")\n    .enableHiveSupport()\n    .getOrCreate()\n)\n\n# 4. 读取可能被 Hive/外部任务更新的表前，先刷新 Parquet 元数据缓存\nspark.sql(\"REFRESH TABLE {{db_name}}.{{table_name}}\")\n\n# 5. 若直接读取某个子分区路径，务必传 basePath 保留顶层分区列\ndf = (\n    spark.read\n    .option(\"basePath\", \"{{table_root_path}}\")\n    # 仅在确认存在历史文件列演进时取消下一行注释：\n    # .option(\"mergeSchema\", \"true\")\n    .parquet(\"{{target_partition_path}}\")\n)\n\ndf.printSchema()",
+    "title": "Spark SQL Parquet 分区表安全读写与元数据刷新入门配置模板",
+    "topic": "离线数仓建模与调优",
+    "tuning_tips": "1. 只要上游表可能由 Hive CLI、Presto 或直接覆写 HDFS 目录更新，消费侧就应先 `REFRESH TABLE`；\n2. 关闭 `partitionColumnTypeInference` 可避免前导零分区值被静默转成整型导致下游字符串 Join 关联不上。",
+    "use_case": "适用于日常 PySpark / Spark SQL 离线 ETL 读取外部更新的 Hive Parquet 分区表、指定子目录读取或按需做局部 Schema 合并。",
+    "variables": [
+      {
+        "description": "Spark 作业名称",
+        "name": "job_name"
+      },
+      {
+        "description": "Hive 数据库名",
+        "name": "db_name"
+      },
+      {
+        "description": "目标 Parquet 表名",
+        "name": "table_name"
+      },
+      {
+        "description": "分区表根目录路径，如 hdfs:///warehouse/dwd_user/",
+        "name": "table_root_path"
+      },
+      {
+        "description": "目标子分区路径，如 hdfs:///warehouse/dwd_user/dt=20261231",
+        "name": "target_partition_path"
+      }
+    ],
+    "vendor": "Apache 开源与中文社区",
+    "vendor_id": "apache_cn",
+    "week_key": "2026-W53"
+  },
+  {
+    "anti_pattern": "1. 不看列特征全表一刀切用高压缩级 ZSTD，把高频查询的热点排序列 CPU 解压打满；\n2. 对未排序的长文本或时间列不加 Delta/ZSTD，造成对象存储与网络扫描流量白白翻倍。",
+    "date": "2026-12-31",
+    "evidence_quote": "For DateTime type (unsorted), it is recommended to use Delta+LZ4. For DateTime type (sorted), LZ4 is recommended. For Date type (unsorted), ZSTD is recommended.",
+    "id": "p-a4ecf594",
+    "level": "L1",
+    "lifecycle": "classic",
+    "plain_summary": "列式数仓建表别全用默认压缩！按时间列、日期列是否排序分别选 LZ4、Delta+LZ4 或 ZSTD，存储和查询 I/O 立刻双赢。",
+    "role": "OLAP 与数据平台工程师",
+    "source_title": "字节跳动 ByConity 官方文档：列式存储压缩编码与最佳实践",
+    "source_url": "https://byconity.github.io/docs/table-design/data-compression",
+    "sub_tags": [
+      "大数据 FinOps 与降本增效",
+      "OLAP 引擎（Doris / StarRocks / CK）"
+    ],
+    "template": "-- =====================================================================\n-- ByConity 列式存储压缩编码最佳实践 DDL 模板\n-- 核心原则：已排序/高频点查列选快速解压 LZ4；未排序时间列用 Delta+LZ4；未排序低基数/日期用 ZSTD\n-- =====================================================================\nCREATE TABLE {{db_name}}.{{table_name}} (\n  -- 1. 排序键 / 主键上的日期或时间戳：已具备良好局部性，推荐轻量高速 LZ4\n  event_date      Date           CODEC(LZ4),\n  event_time      DateTime       CODEC(LZ4),\n\n  -- 2. 非排序键的时间戳列：相邻行差值小，推荐 Delta + LZ4 组合\n  create_time     DateTime       CODEC(Delta, LZ4),\n\n  -- 3. 非排序键的日期列或长文本属性列：追求更高压缩比，推荐 ZSTD\n  biz_date        Date           CODEC(ZSTD(1)),\n  ext_payload     String         CODEC(ZSTD(1)),\n\n  -- 4. 时序浮点指标列：推荐 Gorilla / FPC 专用编码搭配 LZ4\n  metric_val      Float64        CODEC(Gorilla, LZ4),\n\n  -- 5. 整型低位变化频繁列：推荐 T64 裁剪高位共性零位\n  user_id         UInt64         CODEC(T64, LZ4)\n)\nENGINE = CnchMergeTree()\nPARTITION BY toYYYYMM(event_date)\nORDER BY (event_date, event_time, user_id);",
+    "title": "字节跳动 ByConity 列式存储压缩编码入门选型 DDL 模板（LZ4 / Delta+LZ4 / ZSTD）",
+    "topic": "OLAP 引擎与查询加速",
+    "tuning_tips": "1. 排序键上的 `Date`/`DateTime` 优先用 `LZ4` 追求极致扫描速度，非排序 `DateTime` 用 `Delta, LZ4`，非排序 `Date` 用 `ZSTD(1)`；\n2. 在支持 Intel IAA 硬件加速的机型上，可进一步测试 `deflate_qpl` 卸载压缩 CPU 负载。",
+    "use_case": "适用于字节跳动开源 ByConity（及 ClickHouse MergeTree 系列）新建明细分析表时，针对不同数据类型与排序特征配置高性价比列级压缩编码。",
+    "variables": [
+      {
+        "description": "ByConity 数据库名",
+        "name": "db_name"
+      },
+      {
+        "description": "待建明细表名",
+        "name": "table_name"
+      }
+    ],
+    "vendor": "字节跳动 / 火山引擎",
+    "vendor_id": "bytedance",
+    "week_key": "2026-W53"
+  },
+  {
+    "anti_pattern": "1. 通过直连 JDBC Connection String 注册外部集群，误以为会自动采集血缘，结果整条 Spark 链路在数据地图里完全断链；\n2. 仅在控制台手动试跑临时查询，期望立刻在数据地图看到实时血缘更新。",
+    "date": "2026-12-31",
+    "evidence_quote": "Spark Property Name: spark.sql.queryExecutionListeners. Spark Property Value: com.aliyun.dataworks.meta.lineage.LineageListener.",
+    "id": "p-3eecc6c2",
+    "level": "L1",
+    "lifecycle": "classic",
+    "plain_summary": "想让 Spark 作业自动出现在企业数据地图的血缘图里、改表前一键查下游影响，只需挂上这一行监听器参数并走实例模式。",
+    "role": "数据治理与平台工程师",
+    "source_title": "阿里云 DataWorks 官方文档：数据地图表级与字段级血缘分析",
+    "source_url": "https://www.alibabacloud.com/help/en/dataworks/user-guide/view-lineages",
+    "sub_tags": [
+      "数据血缘、质量与 DQC",
+      "Spark 离线调优与防倾斜"
+    ],
+    "template": "# =====================================================================\n# Spark 作业接入数据地图表级血缘监听器配置模板\n# 前提：计算资源必须通过「实例模式」注册（Connection String 模式不支持血缘采集）\n# =====================================================================\n\n# 1. 在 DataWorks 管理中心 -> 计算资源 -> Spark 参数中注入血缘监听器\nspark.sql.queryExecutionListeners = com.aliyun.dataworks.meta.lineage.LineageListener\n\n# 2. 配套提交命令示例（确保经由周期调度实例运行，临时 Ad-hoc 查询不计入血缘）\nspark-submit \\\n  --master yarn \\\n  --deploy-mode cluster \\\n  --conf spark.sql.queryExecutionListeners=com.aliyun.dataworks.meta.lineage.LineageListener \\\n  --conf spark.app.name={{scheduled_node_name}} \\\n  {{job_jar_or_py}} \\\n  --bizdate {{bizdate}}\n\n# 3. 核心表上线前质量监控（Data Quality）最小必配规则清单：\n# - [强阻断] 分区表行数非空检查：COUNT(*) > 0\n# - [强阻断] 主键唯一性检查：COUNT(1) = COUNT(DISTINCT {{pk_col}})\n# - [强阻断] 核心指标非空率：SUM(CASE WHEN {{metric_col}} IS NULL THEN 1 ELSE 0 END) = 0\n# - [弱告警] 行数日环比波动：ABS(today_cnt - prev_cnt) / prev_cnt <= 0.30",
+    "title": "Spark 离线作业接入企业数据地图表级血缘监听器（LineageListener）与质量巡检配置模板",
+    "topic": "数据治理与资产安全",
+    "tuning_tips": "1. 确保计算资源以实例模式接入且作业纳入周期调度运行（离线血缘 T+1 汇总入图）；\n2. 把“表级血缘监听器 + 3 条强阻断质量规则”固化进团队发版模板，新表上线即可用血缘影响面分析。",
+    "use_case": "适用于 EMR / CDH / Lindorm Spark 离线作业接入阿里云 DataWorks Data Map 血缘自动采集，并配合上线前数据质量规则核验。",
+    "variables": [
+      {
+        "description": "周期调度任务节点名",
+        "name": "scheduled_node_name"
+      },
+      {
+        "description": "提交的 Spark Jar 或 PySpark 脚本路径",
+        "name": "job_jar_or_py"
+      },
+      {
+        "description": "业务日期参数",
+        "name": "bizdate"
+      },
+      {
+        "description": "核心业务主键列名",
+        "name": "pk_col"
+      },
+      {
+        "description": "核心非空度量指标列名",
+        "name": "metric_col"
+      }
+    ],
+    "vendor": "阿里云 / MaxCompute & Flink",
+    "vendor_id": "aliyun",
+    "week_key": "2026-W53"
+  },
+  {
+    "anti_pattern": "1. 明明只是低频探查历史 Hive 大表，却强行建同步管道把全量数据再导入一遍 OLAP 浪费双倍存储；\n2. 查 CnchHive 外部表时不带 `dt` 分区过滤条件，触发跨网扫描全量历史 Parquet/ORC 文件。",
+    "date": "2026-12-31",
+    "evidence_quote": "CnchHive is a table engine developed by ByConity that supports joint queries on external tables, allowing users to directly accelerate data queries without the need for data import.",
+    "id": "p-8e75b8e9",
+    "level": "L1",
+    "lifecycle": "classic",
+    "plain_summary": "离线数据还在 Hive 的 HDFS 或 S3 上，想临时做高速多维分析又不想导数据？用 CnchHive 建一张外部表就能直接查 Parquet/ORC。",
+    "role": "大数据平台架构师",
+    "source_title": "字节跳动 ByConity 官方文档：CnchHive 外部表免搬迁联邦查询",
+    "source_url": "https://byconity.github.io/docs/data-lakes/hive-external-table",
+    "sub_tags": [
+      "大数据 FinOps 与降本增效",
+      "集群高可用、多活与灾备",
+      "Spark 离线调优与防倾斜"
+    ],
+    "template": "-- =====================================================================\n-- 字节跳动 ByConity CnchHive 外部表联邦查询入门模板\n-- 优势：无需把 Hive 数据导入数仓即可直查 HDFS / S3 上的 Parquet 与 ORC 文件\n-- =====================================================================\nCREATE TABLE {{local_db}}.{{ext_table_name}} (\n  user_id     Int64,\n  event_type  String,\n  amount      Decimal(18, 2),\n  dt          String\n)\nENGINE = CnchHive('{{hive_metastore_uri}}', '{{hive_db}}', '{{hive_table}}')\nPARTITION BY dt\nSETTINGS\n  vw_default = '{{virtual_warehouse_name}}',\n  -- 场景 A：底层文件在 HDFS\n  hdfs_fs    = '{{hdfs_namenode_uri}}';\n  -- 场景 B：底层文件在对象存储 S3（按需替换上面 hdfs_fs）\n  -- endpoint   = '{{s3_endpoint}}',\n  -- region     = '{{s3_region}}',\n  -- ak_id      = '{{s3_ak_id}}',\n  -- ak_secret  = '{{s3_ak_secret}}';\n\n-- 查询时务必带上 Hive 分区键 dt 触发分区裁剪，并建议配合 DiskCache 加速热点查询\nSELECT event_type, COUNT(DISTINCT user_id) AS uv, SUM(amount) AS gmv\nFROM {{local_db}}.{{ext_table_name}}\nWHERE dt = '{{bizdate}}'\nGROUP BY event_type;",
+    "title": "字节跳动 ByConity CnchHive 外部表免搬迁联邦查询入门建表模板",
+    "topic": "大数据平台架构与成本",
+    "tuning_tips": "1. 对高频热查询表可开启 ByConity 的 `disk_cache_strategies`（Hive 外部表本地磁盘缓存）进一步压低延迟；\n2. 若查询延迟要求极高且访问极其频繁，再针对近 7 天热数据导入 `CnchMergeTree` 内表，冷热分层。",
+    "use_case": "适用于需要免数据导入直接对存量 Hive（HDFS / S3 上的 Parquet 或 ORC 文件）执行高速联邦分析、降低存储冗余成本的场景。",
+    "variables": [
+      {
+        "description": "ByConity 本地逻辑库名",
+        "name": "local_db"
+      },
+      {
+        "description": "外部映射表名",
+        "name": "ext_table_name"
+      },
+      {
+        "description": "Hive Metastore 地址，如 thrift://hms:9083",
+        "name": "hive_metastore_uri"
+      },
+      {
+        "description": "上游 Hive 库名",
+        "name": "hive_db"
+      },
+      {
+        "description": "上游 Hive 表名",
+        "name": "hive_table"
+      },
+      {
+        "description": "执行查询的计算组名",
+        "name": "virtual_warehouse_name"
+      },
+      {
+        "description": "HDFS NameNode URI",
+        "name": "hdfs_namenode_uri"
+      },
+      {
+        "description": "查询目标分区值",
+        "name": "bizdate"
+      }
+    ],
+    "vendor": "字节跳动 / 火山引擎",
+    "vendor_id": "bytedance",
+    "week_key": "2026-W53"
+  }
+]

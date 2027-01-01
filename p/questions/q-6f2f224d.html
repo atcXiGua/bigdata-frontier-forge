@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>服务零售搜索域引入本体（Ontology）建模如何兼顾实体粒度与跨表口径治理 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="用业务本体（Ontology）把分散在多域的实体、关系和标准口径收口建模，既统一跨表粒度，又让自助分析与 AI 取数不再错口。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-6f2f224d.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="服务零售搜索域引入本体（Ontology）建模如何兼顾实体粒度与跨表口径治理" />
+  <meta property="og:description" content="用业务本体（Ontology）把分散在多域的实体、关系和标准口径收口建模，既统一跨表粒度，又让自助分析与 AI 取数不再错口。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-6f2f224d.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"服务零售搜索域引入本体（Ontology）建模如何兼顾实体粒度与跨表口径治理","description":"用业务本体（Ontology）把分散在多域的实体、关系和标准口径收口建模，既统一跨表粒度，又让自助分析与 AI 取数不再错口。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-6f2f224d.html","inLanguage":"zh-CN","about":"数据治理与资产安全"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-6f2f224d">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">数据治理与资产安全</span><span class="badge">L3</span><span class="badge">美团技术团队</span></div>
+        <h1>服务零售搜索域引入本体（Ontology）建模如何兼顾实体粒度与跨表口径治理</h1>
+        <div class="summary"><strong>一句话看懂：</strong>用业务本体（Ontology）把分散在多域的实体、关系和标准口径收口建模，既统一跨表粒度，又让自助分析与 AI 取数不再错口。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">某本地生活大厂服务零售搜索业务日新增链路日志达 TB 级，单表字段上百个，用户行为、召排事件与商户供给分属不同数据域。业务侧日均面对百万级长尾词但仅能覆盖百级 Top 词，人工取数与跨口径“对数”响应以周计，引入 Text-to-SQL 类 Agent 后仍频繁出现误选字段、猜测 JOIN 导致指标重复计算的问题。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><p class="md-p">一、核心根因：单纯物理表汇集无法表达业务语义，新人与 Agent 均缺乏领域内的实体边界、粒度对齐规则和口径约束知识。二、实体抽象权衡：过粗会将整条搜索链路压缩为单次搜索行为而抹平召排与供给差异；过细则把单字段、改写结果或界面组件建成独立实体导致网络膨胀、维护失控。应沿真实追踪链路逐一建模，沉淀为“物理世界 -&gt; 用户 -&gt; 用户行为轨迹 -&gt; 搜索事件 -&gt; 搜索词 -&gt; 搜索词分词 -&gt; 召排请求 -&gt; 商户 -&gt; 商品”九大核心实体。三、关系与口径治理：关系建模核心不是简单声明表间 JOIN，而是显式注册关联键、适用粒度、适用场景与有效性过滤条件，防止未去重关联键引发的行数膨胀；同时对指标实行统一注册，明确分子分母各自来源表、过滤条件、标准 SQL 模板、生效状态及平台、行业、BU、城市等级等维度枚举，消除“对数”内耗。四、落地成效：补齐本体语义层后，搜索运营单次分析周期从周级压缩至分钟级，按需加载可覆盖 90% 以上高频问题；线上真实提问消融实验中，任务完成率从 31.7% 提升至 85%（+53.3pp）。</p></div></div>
+        <h2>核心得分点</h2><ul><li>实体抽象需平衡完整性与可维护性，按业务追踪需求划定核心实体链路而非逐字段建表</li><li>关系建模必须显式注册关联键、数据粒度、适用场景与必要过滤约束，防止 JOIN 行数膨胀</li><li>指标注册需拆解分子分母各自来源表与过滤条件，并统一平台、行业、城市等级等维度枚举</li><li>以数据基建、实体抽象、关系建模三步将口口相传的领域经验固化为可机读的数据资产</li></ul>
+        <h2>面试高频追问</h2><ol><li>当业务从单一搜索运营域扩展到经营分析、用户会员或商业化等多域时，如何避免实体爆炸并解决跨域意图路由与语义关联问题？</li><li>如果上游埋点存在关键日志缺口或用户行为与召排事件主键粒度不一致，本体关系层应如何兜底提示或拦截错误聚合？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://tech.meituan.com/2026/12/10/Agent-Ontology-in-meituan.html" target="_blank" rel="noopener noreferrer">让 Agent “看懂”业务数据：本体（Ontology）在搜索运营中的探索与实践 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：有语义层组的任务完成率从 31.7% 提升至 85%（+53.3pp，约 2.7 倍），pass@2（至少一轮通过）从 40% 提升至 96.7%（+56.7pp），pass^2（两轮均通过）从 23.3% 提升至 73.3%（+50.0pp），幻觉率从 38.3% 降至 8.3%（-30.0pp）。</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-6f2f224d">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

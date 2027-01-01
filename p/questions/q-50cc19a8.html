@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>分布式精确 Count Distinct 怎么省掉节点间归并：按 UID 分片下推与架构敏捷演进 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="与其让汇总节点接收各机器庞大的去重名单再合并，不如导入时按用户号切分让各机器各算各的直接相加。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-50cc19a8.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="分布式精确 Count Distinct 怎么省掉节点间归并：按 UID 分片下推与架构敏捷演进" />
+  <meta property="og:description" content="与其让汇总节点接收各机器庞大的去重名单再合并，不如导入时按用户号切分让各机器各算各的直接相加。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-50cc19a8.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"分布式精确 Count Distinct 怎么省掉节点间归并：按 UID 分片下推与架构敏捷演进","description":"与其让汇总节点接收各机器庞大的去重名单再合并，不如导入时按用户号切分让各机器各算各的直接相加。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-50cc19a8.html","inLanguage":"zh-CN","about":"OLAP 引擎与查询加速"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-50cc19a8">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">OLAP 引擎与查询加速</span><span class="badge">L2</span><span class="badge">字节跳动 / 火山引擎</span></div>
+        <h1>分布式精确 Count Distinct 怎么省掉节点间归并：按 UID 分片下推与架构敏捷演进</h1>
+        <div class="summary"><strong>一句话看懂：</strong>与其让汇总节点接收各机器庞大的去重名单再合并，不如导入时按用户号切分让各机器各算各的直接相加。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">广告 DMP 业务初期急需快速上线人群预估功能，数据采用简单的 <code class="inline-code">(tag_id, uid)</code> 两列明细表存储，单个人群包规模可达上亿行。在分布式 ClickHouse 集群上执行跨机器的复杂集合交并补与精确去重计数时，若按常规分布式聚合走中间状态传输和汇聚节点归并，会引发严重网络传输与汇总节点计算瓶颈。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><p class="md-p">① 业务痛在哪与真实约束：广告 DMP 上线初期业务排期紧迫，要求快速落地人群预估能力（5 秒内返回命中人数），同时底层全量用户规模上亿，大标签动辄上亿行。ClickHouse 作为分布式列存数据库，跨节点执行精确去重计数往往需要把各节点的中间状态传回汇聚节点合并，网络传输和汇总节点内存压力极大。</p><p class="md-p">② 直觉常规做法为什么会翻车：最直观的做法是将标签与用户关系存成两列明细表 <code class="inline-code">(tag_id, uid)</code> 并对 <code class="inline-code">tag_id</code> 建主键，用 <code class="inline-code">IN</code> 和 <code class="inline-code">NOT IN</code> 子查询写交并补，再直接调用分布式 <code class="inline-code">COUNT(DISTINCT uid)</code>。这种常规写法一旦落地分布式集群，各机器计算完局部结果后必须向上传递庞大的去重哈希表中间状态做 <code class="inline-code">merge</code>（多节点聚合状态合并），随着人群包规模涨到上亿，节点间数据传输量与汇聚节点 CPU/内存开销瞬间爆炸。同时，若只依赖 <code class="inline-code">UniqHLL12</code>（基数近似估算算法）虽快但会引入误差，并不适用所有需要精准计数的场景。</p><p class="md-p">③ 架构破局与权衡取舍：团队抓住人群预估“只关心总数、且集合运算在互斥子空间可独立分解”的数学特性破局：在数据导入时就按 UID 划分互斥区间（如概念上按奇偶切分，生产中按一定规则切为 4 个及更多区间），保证同一用户绝不会跨机器重复，且实际区间数多于物理机器数以支撑充分并行导入。在此基础上深度改造 ClickHouse SQL 语法与执行引擎，令各节点在本地算完子区间 <code class="inline-code">A &amp; (B | C)</code> 后，不再向上发送沉重的聚合中间态，而是直接返回标量去重计数，汇聚节点只需做一次轻量累加即可。架构上团队清醒取舍：V1 凭极简表模型与引擎微改抢占了快速上线窗口，但也明确其缺陷——当条件复杂时多层嵌套的 <code class="inline-code">IN</code>/<code class="inline-code">NOT IN</code> 子查询仍过于消耗 CPU 且 SQL 极长，这也成为后续果断重构 V2 <code class="inline-code">Bitmap64</code> 架构的决策依据。</p><p class="md-p">④ 硬核落地与量化收益：通过按 UID 分片下推、免除中间态跨节点传输并叠加哈希函数及精确哈希表防冲突优化，V1 方案在极短开发周期内成功上线，使线上大部分人群预估查询稳定达到 5 秒以内要求，平稳支撑了业务冷启动阶段的增长，并为 V2 持续保留了“按 UID 互斥切分、并行独立计算”的核心分片架构基因。</p></div></div>
+        <h2>核心得分点</h2><ul><li>利用集合交并补在互斥 UID 区间上的可加性，将数据在导入阶段按用户 ID 切分到互不重叠的机器区间中。</li><li>修改 ClickHouse SQL 语法与执行引擎逻辑，各节点直接向上返回标量计数而非去重聚合中间态，彻底免除跨节点归并开销。</li><li>划分的 UID 区间数需大于实际机器数以充分压榨并行导入能力，并结合哈希优化与近似估算（UniqHLL12）补充提速。</li><li>清晰界定敏捷过渡方案（V1 明细分片）与长期架构方案（V2 Bitmap64）的适用边界：子查询膨胀与 CPU 密集瓶颈触发技术代际演进。</li></ul>
+        <h2>面试高频追问</h2><ol><li>如果未来业务不再只是求人群总数，而是要求精确导出受众 UID 列表用于广告投放，V1 的分片免归并改造是否还适用，该如何演进？</li><li>在 V1 方案中为什么要求实际划分的 UID 区间数多于物理机器数，这种设计与底层并发导入和倾斜容忍有什么关系？</li><li>当面对千万级单人群包且包含十余个 NOT IN 补集条件时，为什么分片并发优化依然无法挽救明细表方案的超时问题？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://developer.volcengine.com/articles/7316455520222674970" target="_blank" rel="noopener noreferrer">字节跳动：ClickHouse 在广告 DMP 与 CDP 人群圈选中的优化实践 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：我们在数据导入的时候按照用户 id 划分为 4 个区间，分别导入到 4 台不同的机器，保证每台机器上的用户不重复……在人群预估的场景下，我们返回的是子区间 count distinct 结果，而不是对应的聚合函数中间状态。这样可以大大减少输的数据量。</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-50cc19a8">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

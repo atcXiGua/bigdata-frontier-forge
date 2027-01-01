@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>快手 Paimon 2.0 + Doris 亿级湖仓向量检索架构：如何用 Rust Reader 干掉 JNI 内存失控并靠三阶段晚物化破局大 Top-K 瓶颈？ | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="快手不再把亿级向量双写进独立向量库，而是留在 Paimon 2.0 主键表建 IVF-RQ 索引，由 Doris BE 通过 C ABI + Arrow 直调 Paimon Rust 读取，兼得统一治理与秒级召回。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-6f523b03.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="快手 Paimon 2.0 + Doris 亿级湖仓向量检索架构：如何用 Rust Reader 干掉 JNI 内存失控并靠三阶段晚物化破局大 Top-K 瓶颈？" />
+  <meta property="og:description" content="快手不再把亿级向量双写进独立向量库，而是留在 Paimon 2.0 主键表建 IVF-RQ 索引，由 Doris BE 通过 C ABI + Arrow 直调 Paimon Rust 读取，兼得统一治理与秒级召回。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-6f523b03.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"快手 Paimon 2.0 + Doris 亿级湖仓向量检索架构：如何用 Rust Reader 干掉 JNI 内存失控并靠三阶段晚物化破局大 Top-K 瓶颈？","description":"快手不再把亿级向量双写进独立向量库，而是留在 Paimon 2.0 主键表建 IVF-RQ 索引，由 Doris BE 通过 C ABI + Arrow 直调 Paimon Rust 读取，兼得统一治理与秒级召回。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-6f523b03.html","inLanguage":"zh-CN","about":"湖仓一体架构"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-6f523b03">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">湖仓一体架构</span><span class="badge">L3</span><span class="badge">国内一线实战（携程/滴滴/快手/B站）</span></div>
+        <h1>快手 Paimon 2.0 + Doris 亿级湖仓向量检索架构：如何用 Rust Reader 干掉 JNI 内存失控并靠三阶段晚物化破局大 Top-K 瓶颈？</h1>
+        <div class="summary"><strong>一句话看懂：</strong>快手不再把亿级向量双写进独立向量库，而是留在 Paimon 2.0 主键表建 IVF-RQ 索引，由 Doris BE 通过 C ABI + Arrow 直调 Paimon Rust 读取，兼得统一治理与秒级召回。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">业务需要支持 1.28 亿行、2048 维（约 1.1 TB）向量的语义检索与结构化过滤。如果同步到独立向量数据库，既要维护高昂的双写同步链路和一致性校验，又要额外建一套权限治理体系；但早期 Doris 通过 JNI 调 Java Paimon SDK 读 MOR 表又频繁触发 JVM OOM。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><p class="md-p">快手与 Apache Doris、Apache Paimon 社区联合落地的湖仓一体向量检索方案，彻底解决了“向量库数据割裂”与“跨语言读湖 OOM”两大深水难题：</p><ol class="md-list md-ol"><li><strong>索引与数据物理分离（Paimon 2.0 PK Vector Index）</strong>：向量列与业务属性留在同一张 Paimon 主键表，后台 Compaction 自动按 <code class="inline-code">(Partition, Bucket)</code> 生成 <strong>IVF-RQ（旋转残差量化）</strong> 向量索引文件并注册进 Index Manifest，在 1.28 亿 2048 维规模下保持 <strong>96.0%–99.6% 召回率</strong>并大幅压降远端存储读量；</li><li><strong>Paimon Rust 替代 JNI 消除 JVM 内存黑盒</strong>：Doris C++ BE 通过 <strong>C ABI</strong> 直接调用官方 <code class="inline-code">Paimon Rust Reader</code>，双方经由 <strong>Arrow C Data Interface</strong> 零拷贝按列交换数据。吞吐达到 Java SDK 的 <strong>2–3 倍</strong>，且所有内存全部纳入 BE 原生内存管控体系，根治高并发 MOR 下的 JVM OOM；</li><li><strong>整桶下推与三合一正确性归并</strong>：因新写入的 L0 文件尚未建索引，FE 按完整 Bucket 派发给各 BE 并行执行「<strong>索引检索 + L0 未覆盖文件精确回退 + Deletion Vector 删除掩码</strong>」三合一归并，再全局汇总 Top-K；</li><li><strong>大 Top-K 三阶段晚物化（Late Materialization）</strong>：当 <code class="inline-code">Top-K = 100 万</code> 且需返回 8KB/行的宽向量列时，一趟扫描会在每个桶白读大量最终被淘汰的宽列（耗时 65–76s vs 仅返 ID 的 8s）。通过「候选召回（不读宽列）→ 全局归并重排并按文件合并行号区间 → 仅回表物化最终命中行」三阶段解耦，彻底消除无效宽列 I/O。</li></ol></div></div>
+        <h2>核心得分点</h2><ul><li>阐述不另建独立向量库而直接在 Paimon 2.0 主键表物理分离建 IVF-RQ 索引的统一治理收益</li><li>说清 Doris C++ BE 通过 C ABI + Arrow C Data Interface 调用 Paimon Rust Reader 替代 JNI 解决内存失控与 2–3x 提速</li><li>点出 PK 表向量检索必须兼顾「已压缩索引 + L0 精确回退 + Deletion Vector 掩码」才能保证语义精确</li><li>拆解大 Top-K 场景宽列物化瓶颈及三阶段晚物化（候选→全局重排→按文件区间回表）的架构原理</li></ul>
+        <h2>面试高频追问</h2><ol><li>Paimon 主键表的行会被持续更新和 Compaction 合并，没有稳定全局 Row ID，PK Vector Index 是如何定位原始数据行的？</li><li>如果 SQL 里同时包含高选择率的业务过滤条件（如 <code class="inline-code">WHERE city = &#x27;BJ&#x27; AND category = 3</code>）和向量 Top-K，查询引擎该怎么决定先过滤还是先做向量检索？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://doris.apache.org/blog/kwai-paimon-vector-search-apache-doris/" target="_blank" rel="noopener noreferrer">快手（Kwai）× Apache Doris 官方实践：基于 Paimon 2.0 与 Rust Reader 的亿级湖仓向量检索 ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：Kwai replaced JNI Paimon Java SDK with Paimon Rust via C ABI and Arrow C Data Interface (2-3x faster, native memory control), pushing IVF-RQ vector retrieval by bucket with L0 fallback, Deletion Vectors, and three-stage late materialization.</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-6f523b03">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

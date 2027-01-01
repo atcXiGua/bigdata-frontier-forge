@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>用户画像与全域营销圈人（A 路线深度打磨 + B 路线联动）：从 ID 割裂与大宽表卡死到亿级秒级圈人 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="贯穿跨端 ID-Mapping 防超级节点连体婴（S1）→ 百万分段 RoaringBitmap 三模秒级圈人（S2）→ DQC 波动熔断与 A→B 增量回流（S3）全链路实战" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/scenarios/path-user-profiling-cdp.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="用户画像与全域营销圈人（A 路线深度打磨 + B 路线联动）：从 ID 割裂与大宽表卡死到亿级秒级圈人" />
+  <meta property="og:description" content="贯穿跨端 ID-Mapping 防超级节点连体婴（S1）→ 百万分段 RoaringBitmap 三模秒级圈人（S2）→ DQC 波动熔断与 A→B 增量回流（S3）全链路实战" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/scenarios/path-user-profiling-cdp.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"用户画像与全域营销圈人（A 路线深度打磨 + B 路线联动）：从 ID 割裂与大宽表卡死到亿级秒级圈人","description":"贯穿跨端 ID-Mapping 防超级节点连体婴（S1）→ 百万分段 RoaringBitmap 三模秒级圈人（S2）→ DQC 波动熔断与 A→B 增量回流（S3）全链路实战","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/scenarios/path-user-profiling-cdp.html","inLanguage":"zh-CN"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=scenarios&amp;path=path-user-profiling-cdp">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge badge-accent">业务场景阶梯图谱</span><span class="badge">OLAP 引擎与查询加速</span></div>
+    <h1>用户画像与全域营销圈人（A 路线深度打磨 + B 路线联动）：从 ID 割裂与大宽表卡死到亿级秒级圈人</h1>
+    <div class="summary">贯穿跨端 ID-Mapping 防超级节点连体婴（S1）→ 百万分段 RoaringBitmap 三模秒级圈人（S2）→ DQC 波动熔断与 A→B 增量回流（S3）全链路实战</div>
+    <section class="card">
+          <div class="meta"><span class="badge badge-accent">S1</span><span class="badge">0→1 跨端认人与连续发号</span></div>
+          <h2 style="margin-top:4px;">一个咖啡馆 Wi-Fi 把十万顾客合并成“同一个人”：ID-Mapping 度数剪枝连通分量与全局连续字典</h2>
+          <div class="md-prose"><p class="md-p">运营投放发券前核对人群包，震惊地发现单个 <code class="inline-code">OneID</code> 底下竟挂着 <strong>1.2 万个手机号和 8 万台设备</strong>；更糟的是，把字符串 UUID 直接拿去算精准去重后，亿级位图体积膨胀近 10 倍，圈人直接超时。</p><p class="md-p">排查 ID-Mapping 图计算底表发现：原团队为了“多打通匿名设备”，把公共 Wi-Fi BSSID 与未设时效的历史二手手机号全当成了普通连边喂进 Spark GraphX，既没做节点度数截断，也没给老旧连边做时间衰减；同时下游直接把离散 64 位业务 UID 塞进 RoaringBitmap，击穿了高 16 位桶压缩结构。</p></div>
+          <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);font-size:.92rem;"><div style="font-weight:700;color:var(--accent);margin-bottom:6px;">核心演进</div><div class="md-prose"><h4 class="md-h md-h3">生产级 ID-Mapping 剪枝与连续发号三步法</h4><ol class="md-list md-ol"><li><strong>强弱边分层 + 时间衰减</strong>：核心营销与交易画像主干只采信强绑定边（登录手机号、实名、UnionID），所有边必须过滤 <code class="inline-code">days_ago &lt;= 180</code>（配合显式换绑断边），严禁弱 Wi-Fi/IP 直连合并自然人；</li><li><strong>前置度数截断 + 产后连通体上限门禁</strong>：跑连通分量前按节点类型统计度数（如单设备绑手机号 &gt; 5 或单手机号连设备 &gt; 10 直接剔除隔离），跑完后 DQC 强检最大连通体点数（超过 50 立即阻断发布）；</li><li><strong>历史 OneID 继承 + 连续全局字典</strong>：连通子图优先继承组内历史最小 <code class="inline-code">OneID</code> 防漂移；再用 Spark <code class="inline-code">LEFT ANTI JOIN</code> 筛出纯新 <code class="inline-code">OneID</code>，按 <code class="inline-code">ROW_NUMBER() + max_id</code> 批量连续赋整型 <code class="inline-code">bitmap_id</code>。</li></ol></div></div>
+        </section><section class="card">
+          <div class="meta"><span class="badge badge-accent">S2</span><span class="badge">1→10 A路线秒级圈人破局</span></div>
+          <h2 style="margin-top:4px;">2000 列大宽表更新 OOM &amp; 百兆大 Bitmap 跨节点超时：百万分段 Colocate 位图与三模协同秒级圈人</h2>
+          <div class="md-prose"><p class="md-p">进入 1 亿用户、3000 个标签阶段后，A 路线运营圈人接连遭遇两次崩溃：</p><ol class="md-list md-ol"><li><strong>写入侧崩溃</strong>：只新上线 10 个营销标签，凌晨往 2000 列大宽表刷数据时触发整行覆写，BE 内存飙红直接 OOM；</li><li><strong>查询侧雪崩</strong>：虽然上了 RoaringBitmap，但全站热门标签（如“安卓用户”“一二线城市”）单个位图高达 <strong>100MB+</strong>；运营一口气勾选 10 个条件加“近 90 天消费满 1000 元且浏览母婴 ≥ 3 次”，节点间 brpc 传输百兆大位图瞬间打满网卡，查询耗时飙到 40 秒超时。</li></ol></div>
+          <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);font-size:.92rem;"><div style="font-weight:700;color:var(--accent);margin-bottom:6px;">核心演进</div><div class="md-prose"><h4 class="md-h md-h3">场景 A 成熟三模协同 + 百万分段分治架构</h4><ol class="md-list md-ol"><li><strong>模型 1（枚举标签走百万分段 Colocate 位图表）</strong>：给位图表增加固定分片键 <code class="inline-code">seg_id = bitmap_id / 1000000</code> 并作为分桶键绑定 <code class="inline-code">colocate_with = &#x27;cdp_bitmap_group&#x27;</code>。任意多标签交并差都在单台 BE 本地内存对同一个百万段算完，<strong>跨节点只传 8 字节整型计数</strong>，彻底消灭百兆大位图传输；</li><li><strong>模型 2（连续数值 &amp; 透视走部分列更新宽表）</strong>：采用 Doris/StarRocks Unique Key (MoW) 宽表，写入强制启用 <code class="inline-code">partial_columns:true</code> 仅刷变动列，配合列存 ZoneMap 或 BSI 处理金额/次数区间过滤；</li><li><strong>模型 3（高基数行为走倒排索引明细表 + 基数下推）</strong>：按天分区 + 倒排索引快速过滤目标类目/事件，结合属性候选集做小集合下推裁剪，最后合并为局部 <code class="inline-code">BITMAP_AND</code> 精准去重。</li></ol></div></div>
+        </section><section class="card">
+          <div class="meta"><span class="badge badge-accent">S3</span><span class="badge">10→100 质量熔断与 B 路线联动</span></div>
+          <h2 style="margin-top:4px;">上游漏报差点错发百万活动券 &amp; 凌晨全量刷缓存打抖线上：WAP 波动熔断与 A→B 增量压缩同步</h2>
+          <div class="md-prose"><p class="md-p">A 路线圈人跑顺后，平台开始承接核心营收活动并与 B 路线（在线推荐/实时发券）打通，立刻遇到两个线上高危事故：</p><ol class="md-list md-ol"><li><strong>资损级脏标签事故</strong>：某天凌晨上游埋点漏报 80% 数据，导致“高消费会员”人数从 500 万骤降到 80 万，下游定时发券任务差一点把“流失召回大额券”误发给 420 万正常高净值活跃用户；</li><li><strong>A→B 回流打抖线上</strong>：凌晨离线任务把 1 亿用户的全量标签和人群包以明文 JSON 全量 <code class="inline-code">SET</code> 刷进 Redis/HBase，网卡瞬间打满，导致在线推荐接口 TP99 从 8ms 暴涨至 120ms。</li></ol></div>
+          <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);font-size:.92rem;"><div style="font-weight:700;color:var(--accent);margin-bottom:6px;">核心演进</div><div class="md-prose"><h4 class="md-h md-h3">发布防资损 + A→B 零抖动联动三板斧</h4><ol class="md-list md-ol"><li><strong>WAP（Write-Audit-Publish）影子分区与 DQC 强阻断</strong>：每日标签先写入临时影子分区，自动核验主键空值率与核心标签覆盖率环比波动（常规阈值 ±20%，大促可配白名单时段）；不达标立即阻断切流并自动保底昨日健康视图，宁可延迟 1 小时绝不推脏数；</li><li><strong>离线 Diff 增量同步（跳过沉睡户）</strong>：通过 DQC 后，在 Spark 中对 <code class="inline-code">今日全量</code> 与 <code class="inline-code">昨日快照</code> 计算字段组合哈希 <code class="inline-code">md5</code>，<strong>直接跳过 60%~80% 未变动沉睡用户</strong>，仅将发生真实变更的增量行经 Kafka 令牌桶限流（避开早晚高峰）写入 B 路线在线 KV；</li><li><strong>元数据编号紧凑编码 + 僵尸标签 FinOps</strong>：在线 KV 用整型 <code class="inline-code">feat_id</code> 替换冗长字符串字段名并配合 LZ4 压缩，内存与网卡省流 50%+；同时对连续 30 天零查询的僵尸标签自动冻结下线，持续压降集群成本。</li></ol></div></div>
+        </section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=scenarios&amp;path=path-user-profiling-cdp">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

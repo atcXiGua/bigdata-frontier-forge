@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ClickHouse 生产中为什么严禁高频使用 `ALTER TABLE UPDATE/DELETE`（Mutations），以及 `ReplacingMergeTree` 为什么查询时经常还能查出重复数据？ | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="ClickHouse 更新删除会重写整块分片极易打满磁盘，ReplacingMergeTree 只在后台异步合并去重，查最新状态需配合 FINAL 或聚合兜底。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-bd-clickhouse-mergetree-l2.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="ClickHouse 生产中为什么严禁高频使用 `ALTER TABLE UPDATE/DELETE`（Mutations），以及 `ReplacingMergeTree` 为什么查询时经常还能查出重复数据？" />
+  <meta property="og:description" content="ClickHouse 更新删除会重写整块分片极易打满磁盘，ReplacingMergeTree 只在后台异步合并去重，查最新状态需配合 FINAL 或聚合兜底。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-bd-clickhouse-mergetree-l2.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"ClickHouse 生产中为什么严禁高频使用 `ALTER TABLE UPDATE/DELETE`（Mutations），以及 `ReplacingMergeTree` 为什么查询时经常还能查出重复数据？","description":"ClickHouse 更新删除会重写整块分片极易打满磁盘，ReplacingMergeTree 只在后台异步合并去重，查最新状态需配合 FINAL 或聚合兜底。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/questions/q-bd-clickhouse-mergetree-l2.html","inLanguage":"zh-CN","about":"OLAP 引擎与查询加速"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=questions&amp;id=q-bd-clickhouse-mergetree-l2">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">OLAP 引擎与查询加速</span><span class="badge">L2</span><span class="badge">Apache 开源与中文社区</span></div>
+        <h1>ClickHouse 生产中为什么严禁高频使用 <code class="inline-code">ALTER TABLE UPDATE/DELETE</code>（Mutations），以及 <code class="inline-code">ReplacingMergeTree</code> 为什么查询时经常还能查出重复数据？</h1>
+        <div class="summary"><strong>一句话看懂：</strong>ClickHouse 更新删除会重写整块分片极易打满磁盘，ReplacingMergeTree 只在后台异步合并去重，查最新状态需配合 FINAL 或聚合兜底。</div>
+        <h2>生产场景</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">某监控与订单分析团队沿用 ClickHouse 承接订单状态更新，研发直接发 <code class="inline-code">ALTER TABLE orders UPDATE status=... WHERE order_id=...</code> 导致磁盘 IO 飙满报警；改用 <code class="inline-code">ReplacingMergeTree</code> 后又被业务投诉同一笔订单在看板上被统计了两次。</p></div></div>
+        <h2>参考架构解法</h2><div class="card"><div class="md-prose"><p class="md-p">理解 ClickHouse 的 LSM-Like 不可变 Part（数据分片）存储原理，就能瞬间看透这两个国内面试超高频坑点：</p><ol class="md-list md-ol"><li><strong>为什么严禁高频 <code class="inline-code">UPDATE/DELETE</code>（Mutations）</strong>：ClickHouse 底层数据 Part 文件不可原地修改。执行一条 Mutation 更新哪怕 1 行数据，后台都会把包含该行的<strong>整个几 GB 的 Part 文件全量重写一遍</strong>！高频更新会造成灾难性的写放大、磁盘 IO 100% 与 Mutation 队列永久积压；</li><li><strong>为什么 <code class="inline-code">ReplacingMergeTree</code> 会查出重复行</strong>：写入时相同主键的新旧版本分别落在不同的 Part 里，ClickHouse <strong>只在后台异步触发 Merge 合并这两个 Part 时才顺手去重</strong>——在合并发生前，查询会同时扫出新旧两条记录；</li><li><strong>生产级正确解法</strong>：<ul class="md-list md-ul"><li>查去重数据需显式加 <code class="inline-code">FINAL</code> 修饰符（注意老版本单线程慢，新版已支持并行 FINAL，但仍有查询期归并 CPU 开销），或用 <code class="inline-code">GROUP BY order_id</code> + <code class="inline-code">argMax(status, update_time)</code> 逻辑取最新；</li><li>用 <code class="inline-code">is_deleted</code> 软删除标记列 + <code class="inline-code">ReplacingMergeTree(version_col)</code> 替代物理 DELETE；</li><li><strong>架构选型根本解法</strong>：若业务核心诉求是高频实时 Upsert/Delete + 强一致多表 Join（如交易/风控），应直接切换支持主键 Merge-on-Write 的 <strong>Apache Doris / StarRocks</strong>，把 ClickHouse 留给它最擅长的纯追加日志/监控超大宽表场景。</li></ul></li></ol></div></div>
+        <h2>核心得分点</h2><ul><li>从不可变 Part 底层模型解释 Mutation 整片重写引发灾难性写放大的机理</li><li>说明 ReplacingMergeTree 是后台异步最终去重，而非写入即覆盖的强一致主键表</li><li>给出查询侧 FINAL / argMax 兜底方案及软删除标志列替代物理 DELETE 的模式</li><li>回归架构本质：高频更新交易宽表选 Doris/StarRocks MoW，纯追加日志大表留给 ClickHouse</li></ul>
+        <h2>面试高频追问</h2><ol><li>在 ClickHouse 中使用 <code class="inline-code">OPTIMIZE TABLE ... FINAL</code> 强制触发合并去重为什么在生产大表上是极度危险的操作？</li><li>ClickHouse 23+ 引入的 Lightweight Delete（轻量删除）底层是如何通过 <code class="inline-code">_row_exists</code> 隐藏掩码实现的？</li></ol>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://clickhouse.com/docs/reference/engines/table-engines/mergetree-family/replacingmergetree" target="_blank" rel="noopener noreferrer">ClickHouse 官方文档：ReplacingMergeTree Table Engine（去重语义与合并机制） ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：ClickHouse Mutations 是重量级异步重写整个数据分片（Part）的操作，而 ReplacingMergeTree 仅在后台不定期 Merge 时才执行去重，查询侧必须显式使用 FINAL 或 argMax 保证强一致。</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=questions&amp;id=q-bd-clickhouse-mergetree-l2">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

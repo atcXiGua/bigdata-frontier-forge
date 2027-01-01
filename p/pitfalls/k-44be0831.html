@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Doris 通过 JNI 读取 Fluss 日志表引发列转行再转列算力黑洞 | BigData Frontier Forge · 大数据工程知识熔炉</title>
+  <meta name="description" content="Doris 走 JNI 扫 Fluss 日志表时近八成 CPU 白烧在行转列反复拷贝上，应切换原生 Arrow 批读路径消除跨语言序列化黑洞。" />
+  <link rel="canonical" href="https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-44be0831.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="Doris 通过 JNI 读取 Fluss 日志表引发列转行再转列算力黑洞" />
+  <meta property="og:description" content="Doris 走 JNI 扫 Fluss 日志表时近八成 CPU 白烧在行转列反复拷贝上，应切换原生 Arrow 批读路径消除跨语言序列化黑洞。" />
+  <meta property="og:url" content="https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-44be0831.html" />
+  <link rel="icon" type="image/png" href="../../logo.png" />
+  <style>:root{--bg:#fbf7f0;--card:#fffdfa;--soft:#f3ece1;--text:#241c18;--muted:#6e5e53;--border:#e5dacb;--accent:#a84424;--green:#3b6e52;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.72}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:28px;font-size:.88rem}
+.brand{font-family:Georgia,"Songti SC",serif;font-weight:700;font-size:1.05rem;color:var(--text)}
+.cta{display:inline-block;background:var(--accent);color:#fbf7f0 !important;padding:9px 16px;border-radius:7px;font-size:.88rem;font-weight:600;text-decoration:none !important}
+.cta:hover{opacity:.92}
+.ghost{display:inline-block;border:1px solid var(--border);color:var(--text) !important;padding:8px 14px;border-radius:7px;font-size:.85rem;text-decoration:none !important;background:var(--card)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.badge{font-size:.76rem;padding:3px 9px;border-radius:5px;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.badge-accent{color:var(--accent);font-weight:600}
+h1{font-family:Georgia,"Songti SC",serif;font-size:clamp(1.45rem,2.8vw,2rem);line-height:1.34;margin:0 0 14px}
+h2{font-family:Georgia,"Songti SC",serif;font-size:1.15rem;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.summary{background:var(--soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:0 7px 7px 0;margin:16px 0 22px;color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:16px 0}
+ul,ol{padding-left:20px}li{margin:6px 0}
+.list-grid{display:grid;gap:10px;margin:12px 0 24px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:8px}
+.row-title{font-weight:600;color:var(--text)}
+.row-meta{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
+code,.inline-code{background:var(--soft);border:1px solid var(--border);padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.md-prose{display:flex;flex-direction:column;gap:8px;line-height:1.74;word-break:break-word}
+.md-prose .md-p{margin:0}
+.md-prose .md-h{margin:8px 0 2px;font-weight:700;line-height:1.38;color:var(--text)}
+.md-prose .md-h:first-child{margin-top:0}
+.md-prose .md-h1,.md-prose .md-h2{font-family:Georgia,"Songti SC",serif;font-size:1.04rem;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.md-prose .md-h3{font-size:.96rem;color:var(--accent)}
+.md-prose .md-h4{font-size:.9rem;color:var(--muted)}
+.md-prose .md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-list li{margin:0}
+.md-prose .md-list li::marker{color:var(--accent);font-weight:600}
+.md-prose .md-list .md-list{margin-top:6px;gap:4px;padding-left:18px}
+.md-prose .md-task-item{list-style:none;margin-left:-18px;display:flex;align-items:flex-start;gap:7px}
+.md-prose .md-task-box{flex-shrink:0;width:15px;height:15px;margin-top:4px;border-radius:4px;border:1px solid var(--border);background:var(--card);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--green)}
+.md-prose .md-quote{margin:4px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;display:flex;flex-direction:column;gap:6px}
+.md-prose .md-hr{border:none;border-top:1px solid var(--border);margin:6px 0}
+.md-prose .md-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.md-prose .md-table{width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.55}
+.md-prose .md-table th,.md-prose .md-table td{padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.md-prose .md-table th{background:var(--soft);font-weight:700;white-space:nowrap}
+.md-prose .md-table tbody tr:last-child td{border-bottom:none}
+.md-prose .rich-code-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--soft);margin:4px 0}
+.md-prose .rich-code-head{display:flex;justify-content:space-between;padding:5px 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.md-prose .rich-code-pre{margin:0;padding:11px 13px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.84rem;line-height:1.6}
+.md-prose .rich-code-pre code{background:none;border:none;padding:0;color:inherit;font-size:inherit}
+.md-math{font-family:Georgia,serif;font-style:italic;font-weight:600;padding:0 2px;color:var(--accent)}</style>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Doris 通过 JNI 读取 Fluss 日志表引发列转行再转列算力黑洞","description":"Doris 走 JNI 扫 Fluss 日志表时近八成 CPU 白烧在行转列反复拷贝上，应切换原生 Arrow 批读路径消除跨语言序列化黑洞。","url":"https://atcxigua.github.io/bigdata-frontier-forge/p/pitfalls/k-44be0831.html","inLanguage":"zh-CN","about":"OLAP 引擎与查询加速"}</script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="../../index.html">BigData Frontier Forge · 大数据工程知识熔炉</a>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="ghost" href="../../p/index.html">全站目录</a>
+        <a class="cta" href="../../#tab=pitfalls&amp;id=k-44be0831">在交互工作台打开 →</a>
+      </div>
+    </header>
+    <main><div class="meta"><span class="badge">OLAP 引擎与查询加速</span><span class="badge">L2</span><span class="badge">Apache 开源与中文社区</span></div>
+        <h1>Doris 通过 JNI 读取 Fluss 日志表引发列转行再转列算力黑洞</h1>
+        <div class="summary"><strong>一句话看懂：</strong>Doris 走 JNI 扫 Fluss 日志表时近八成 CPU 白烧在行转列反复拷贝上，应切换原生 Arrow 批读路径消除跨语言序列化黑洞。</div>
+        <h2>故障现象</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">Doris BE 节点在扫描千万级 Fluss 日志时 CPU 消耗异常飙升，单次 2000 万行扫描累计耗费约 15.5 CPU-seconds，其中格式解码与逐格拷贝占比高达 78%（约 12.0 CPU-seconds），全量端到端耗时达 2.59 秒；时间窗口窄过滤查询同样因无法跳过无效批次导致延迟居高不下。</p></div></div>
+        <h2>底层根因</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">尽管 Fluss 底层以列式 Arrow Batch 存储和传输日志，Doris BE 也采用列式向量化执行引擎，但传统 JNI 读取路径打破了列式内存布局：Fluss 服务端返回压缩的 Arrow Batch 后，Java 客户端需先解压并将其反序列化构造为海量 Java 行对象，随后 JNI Scanner 再逐行逐单元格（cell-by-cell）将字段拷贝回 Doris 内存列中，导致“列存 -&gt; 行对象 -&gt; 列存”的双重转换与高频对象分配开销；同时缺少源端列统计信息裁剪，使得时间范围外的无关 Batch 仍被全部读取、解压与转换。</p></div></div>
+        <h2>架构解法</h2><div class="card"><div class="md-prose"><p class="md-p">应急期可通过限制单次查询时间窗口、调大查询并发与 BE CPU 配额或利用物理表物化预聚合来缓解扫描压力；根治方案需切换至基于 fluss-rust 与 Arrow C Data Interface 的原生读取路径（Native Arrow Reader），直接以列为单位整批向 C++ 侧传递 Arrow 数组，彻底绕过 Java 行对象构建与 JNI 逐单元格拷贝（实测全量扫描可从 2.59s 降至 0.81s）；同时开启范围过滤下推（Filter Pushdown），利用 Fluss 列统计信息跳过时间范围外的 Batch，使 5% 时间窗口查询耗时进一步降至 0.06s。</p></div></div>
+        <h2>反模式警示</h2><div class="md-wrap"><div class="md-prose"><p class="md-p">在实时湖仓链路中，直接使用基于 JNI 封装 Java Client 的默认方式让 Doris BE 批量读取 Fluss 列存日志，且查询计划未启用基于列统计信息的分批过滤下推。</p></div></div>
+        <section class="card"><h2 style="margin-top:0;">出处与原文依据</h2><p style="margin:0;"><a href="https://doris.apache.org/blog/apache-doris-fluss-native-arrow-reader/" target="_blank" rel="noopener noreferrer">How Apache Doris optimizes Apache Fluss reads: from JNI conversion to native Arrow batches ↗</a></p><p style="margin:8px 0 0;color:var(--muted);font-size:.9rem;">原文依据：Scanning 20 million Fluss log rows consumed about 15.5 CPU-seconds across the Doris backend. Java decoding and cell-by-cell copying accounted for about 12 CPU-seconds, or 78% of that work.</p></section></main>
+    <footer class="foot">
+      <span>BigData Frontier Forge · 诚实原文溯源 · 纯静态零依赖</span>
+      <span><a href="../../#tab=pitfalls&amp;id=k-44be0831">前往交互工作台（模拟面试 / 收藏 / 笔记）→</a></span>
+    </footer>
+  </div>
+</body>
+</html>

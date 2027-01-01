@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://atcxigua.github.io/bigdata-frontier-forge/sitemap.xml
